@@ -6,10 +6,10 @@ import { portraitOf, portraitSvg } from './portraits.js';
 // Object type registry: inline SVG line icons and mergeability (SPEC §2).
 // Every icon is a minimal stroke silhouette on a 24x24 viewBox, painted with
 // stroke="currentColor" so CSS controls the color; size is driven by --cell.
-const SVG_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"'
-  + ' stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"'
+const svgOpen = (stroke) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"'
+  + ` stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round"`
   + ' aria-hidden="true">';
-const svg = (body) => SVG_OPEN + body + '</svg>';
+const svg = (body, stroke = 1.8) => svgOpen(stroke) + body + '</svg>';
 
 const OBJECT_ICONS = {
   table: svg(
@@ -28,19 +28,41 @@ const OBJECT_ICONS = {
     '<path d="M4.5 5.5V17"/>'
     + '<path d="M4.5 12.5h13.5a1.5 1.5 0 0 1 1.5 1.5v3"/>'
     + '<path d="M7.5 9.5h3"/>'),
+  // Inner stripes thin out (1.5) so they do not clog at the partial-corner
+  // size (0.34x cell); the outline keeps the base weight.
   carpet: svg(
     '<rect x="4.5" y="5.5" width="15" height="13" rx="1.5"/>'
-    + '<path d="M7.5 8.5h9M7.5 12h9M7.5 15.5h9"/>'),
+    + '<path stroke-width="1.5" d="M7.5 8.5h9M7.5 12h9M7.5 15.5h9"/>'),
+  // The curled arms of seat icons self-intersect at small sizes; a heavier
+  // stroke turns them into a deliberate solid silhouette.
   armchair: svg(
     '<path d="M7 12V7a1.5 1.5 0 0 1 1.5-1.5h7A1.5 1.5 0 0 1 17 7v5"/>'
     + '<path d="M5.5 17.5v-4.6a1.8 1.8 0 0 1 3.6 0v1.6h5.8v-1.6a1.8 1.8 0 0 1 3.6 0v4.6z"/>'
-    + '<path d="M6.5 17.5v2M17.5 17.5v2"/>'),
+    + '<path d="M6.5 17.5v2M17.5 17.5v2"/>', 2),
   sofa: svg(
     '<path d="M5.5 12V8.5A1.5 1.5 0 0 1 7 7h10a1.5 1.5 0 0 1 1.5 1.5V12"/>'
     + '<path d="M3.5 17v-3.6a1.9 1.9 0 0 1 3.8 0v1.1h9.4v-1.1a1.9 1.9 0 0 1 3.8 0V17z"/>'
-    + '<path d="M4.5 17v2.5M19.5 17v2.5M12 14.5v-1.6"/>'),
+    + '<path d="M4.5 17v2.5M19.5 17v2.5M12 14.5v-1.6"/>', 2),
 };
 const MERGEABLE = new Set(['table', 'carpet']);
+
+// Per-room accent hues: a curated cycle of quiet pastels (full-hue id*47
+// produced garish stops like pure lime). Saturation/lightness live in CSS
+// (theme-dependent: pale tints on light, deep muted panels on dark).
+const ROOM_HUES = [210, 22, 130, 328, 45, 262, 165, 95];
+
+/** Deterministic accent hue for a room id (cycles through ROOM_HUES). */
+export function roomHue(roomId) {
+  const id = Number(roomId);
+  const i = Number.isFinite(id) ? id - 1 : 0;
+  return ROOM_HUES[((i % ROOM_HUES.length) + ROOM_HUES.length) % ROOM_HUES.length];
+}
+
+/** Write a CSS custom property, tolerating plain-object style stubs in tests. */
+function setStyleVar(el, name, value) {
+  if (typeof el.style.setProperty === 'function') el.style.setProperty(name, value);
+  else el.style[name] = value;
+}
 
 /** Inline SVG markup for an object type, or null for unknown types. */
 export function objectIcon(type) {
@@ -223,7 +245,10 @@ export class Board {
     el.style.gridRow = String(r + 1);
     el.style.gridColumn = String(c + 1);
     const roomId = this.roomOfCell.get(key(r, c));
-    el.style.background = `hsl(${(roomId * 47) % 360}, 45%, 88%)`;
+    // Hue per room; saturation/lightness come from CSS (theme-dependent).
+    setStyleVar(el, '--room-h', String(roomHue(roomId)));
+    // Diagonal wave index for the entry animation (CSS keyframes).
+    setStyleVar(el, '--step', String(r + c));
     this._applyWalls(el, r, c);
 
     const corner = this.roomCorners.get(roomId);
@@ -519,7 +544,8 @@ export class Board {
     const portrait = portraitSvg(person);
     if (portrait) {
       // composite suspect portrait; the pastel circle tints the background
-      circle.style.background = `hsl(${p.hue}, 45%, 82%)`;
+      // (lightness per theme via --chip-lit in CSS)
+      setStyleVar(circle, '--chip-h', String(p.hue));
       circle.innerHTML = portrait;
     } else {
       circle.style.background = p.bg;
