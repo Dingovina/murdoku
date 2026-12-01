@@ -3,8 +3,14 @@
 import { fetchPuzzle, checkAnswer, revealSolution } from './api.js';
 import { clueListToTexts } from './clues.js';
 import { Board } from './board.js';
+import {
+  applyTheme, loadTheme, oppositeTheme, storeTheme,
+} from './theme.js';
 
 const DIFFICULTY_DEFAULT = 'medium';
+
+// Browser chrome colors per theme (<meta name="theme-color"> refresh).
+const THEME_COLORS = { light: '#f4f2ec', dark: '#141419' };
 
 const state = {
   puzzle: null,
@@ -28,7 +34,9 @@ function canInteract() {
 }
 
 // Test hooks (unused in the browser flow; lets node --test reach the guards).
-export const __test = { state, canInteract, clearBoard, derivedAccusation };
+export const __test = {
+  state, canInteract, clearBoard, derivedAccusation, setStatus, setControlsEnabled,
+};
 
 function suspects() {
   return state.puzzle ? state.puzzle.people.filter((p) => p.id !== 'victim') : [];
@@ -45,6 +53,7 @@ function init() {
   if ($('mock-hint') && window.location.search.includes('mock=1')) {
     $('mock-hint').hidden = false;
   }
+  initTheme();
   $('new-game') && $('new-game').addEventListener('click', newGame);
   $('overlay-new-game') && $('overlay-new-game').addEventListener('click', () => {
     hideOverlay();
@@ -56,13 +65,48 @@ function init() {
   newGame();
 }
 
+// --- theme toggle ---
+
+/** localStorage or null (node, private mode): theme still works, just not persisted. */
+function themeStorage() {
+  return typeof localStorage !== 'undefined' ? localStorage : null;
+}
+
+function syncThemeChrome(theme) {
+  const dark = theme === 'dark';
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', THEME_COLORS[theme]);
+  const button = $('theme-toggle');
+  if (button) {
+    const label = dark ? 'Включить светлую тему' : 'Включить тёмную тему';
+    button.setAttribute('aria-pressed', dark ? 'true' : 'false');
+    button.setAttribute('aria-label', label);
+    button.title = label;
+  }
+}
+
+function initTheme() {
+  // The stored choice is already pre-painted by the inline snippet in
+  // index.html (main.js is deferred); re-apply + wire the toggle here.
+  const theme = applyTheme(document, loadTheme(themeStorage()));
+  syncThemeChrome(theme);
+  $('theme-toggle') && $('theme-toggle').addEventListener('click', () => {
+    const next = oppositeTheme(document.documentElement.dataset.theme);
+    applyTheme(document, next);
+    storeTheme(themeStorage(), next); // persisted under THEME_KEY (js/theme.js)
+    syncThemeChrome(next);
+  });
+}
+
 // --- game lifecycle ---
 
 async function newGame() {
   if (state.busy) return;
   state.busy = true;
   hideOverlay();
-  setStatus('Загрузка пазла…');
+  // Generation can take seconds (seeded expert, pool-empty fallback): keep
+  // the wait visible (spinner) and the whole game locked while in flight.
+  setStatus('Генерируем дело…', false, true);
   setControlsEnabled(false);
   try {
     const difficulty = ($('difficulty') && $('difficulty').value) || DIFFICULTY_DEFAULT;
@@ -91,6 +135,12 @@ function setControlsEnabled(enabled) {
   if ($('accuse')) $('accuse').disabled = !enabled || !canAccuse();
   if ($('clear-board')) $('clear-board').disabled = !enabled || !hasBoardProgress();
   if ($('show-solution')) $('show-solution').disabled = !enabled;
+  // Visual lock: dim the board and ignore its pointer events while a request
+  // is in flight (generation / check / reveal).
+  const board = $('board');
+  if (board && board.classList && typeof board.classList.toggle === 'function') {
+    board.classList.toggle('board--locked', !enabled);
+  }
 }
 
 function renderBoard() {
@@ -129,9 +179,10 @@ function renderClues() {
       }
     }
   }
-  for (const text of texts) {
+  for (const [i, text] of texts.entries()) {
     const li = document.createElement('li');
     li.textContent = text;
+    li.style.setProperty('--i', String(i)); // stagger for the entry animation
     list.appendChild(li);
   }
 }
@@ -140,8 +191,10 @@ function renderPalette() {
   const palette = $('palette');
   if (!palette || !state.board) return;
   palette.innerHTML = '';
-  for (const person of state.puzzle.people) {
-    palette.appendChild(state.board.makePaletteChip(person));
+  for (const [i, person] of state.puzzle.people.entries()) {
+    const chip = state.board.makePaletteChip(person);
+    chip.style.setProperty('--i', String(i)); // stagger for the entry animation
+    palette.appendChild(chip);
   }
   refreshPaletteChips();
 }
@@ -304,7 +357,7 @@ async function giveUp() {
   if (!window.confirm('Сдаться и показать решение?')) return;
   state.busy = true;
   setControlsEnabled(false);
-  setStatus('Получаем решение…');
+  setStatus('Получаем решение…', false, true);
   try {
     const { solution, killer_id } = await revealSolution(state.token);
     dropAllMarks();
@@ -341,7 +394,7 @@ async function accuse() {
   });
   state.busy = true;
   setControlsEnabled(false);
-  setStatus('Проверяем…');
+  setStatus('Проверяем…', false, true);
   try {
     const result = await checkAnswer(state.token, placements, accusationId);
     if (result.won) {
@@ -389,11 +442,15 @@ function hideOverlay() {
   if (overlay) overlay.hidden = true;
 }
 
-function setStatus(text, isError = false) {
+function setStatus(text, isError = false, busy = false) {
   const status = $('status');
   if (!status) return;
   status.textContent = text;
   status.classList.toggle('status--error', Boolean(isError));
+  status.classList.toggle('status--busy', Boolean(busy));
+  if (typeof status.setAttribute === 'function') {
+    status.setAttribute('aria-busy', busy ? 'true' : 'false');
+  }
 }
 
 // Browser entry point only; node --test imports main.js for the test hooks

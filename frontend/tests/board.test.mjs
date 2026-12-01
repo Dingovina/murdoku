@@ -75,7 +75,7 @@ globalThis.document = {
   getElementById: () => null,
 };
 
-const { Board, objectIcon, computeCellSize } = await import('../js/board.js');
+const { Board, objectIcon, computeCellSize, roomHue } = await import('../js/board.js');
 const { fetchPuzzle, SAMPLE_SOLUTION } = await import('../js/mock.js');
 const { puzzle } = await fetchPuzzle('medium');
 
@@ -240,10 +240,20 @@ test('full object covers the cell and is not clickable; partial cell stays click
   assert.equal((sofa.listeners.click ?? []).length, 1);
 });
 
-test('room tint is hsl(id*47 % 360, 45%, 88%)', () => {
+test('room accent: cells carry the per-room hue var; sat/lit live in CSS', () => {
   const board = makeBoard();
-  assert.equal(cellOf(board, 0, 0).style.background, 'hsl(47, 45%, 88%)');
-  assert.equal(cellOf(board, 2, 4).style.background, `hsl(${(5 * 47) % 360}, 45%, 88%)`);
+  assert.equal(cellOf(board, 0, 0).style['--room-h'], String(roomHue(1)));
+  assert.equal(cellOf(board, 2, 4).style['--room-h'], String(roomHue(5)));
+  assert.notEqual(roomHue(1), roomHue(2), 'neighbouring rooms stay distinguishable');
+  assert.equal(roomHue(9), roomHue(1), 'the hue cycle is deterministic');
+});
+
+test('room accent hues: all eight are distinct and within the curated set', () => {
+  const hues = [1, 2, 3, 4, 5, 6, 7, 8].map(roomHue);
+  assert.equal(new Set(hues).size, hues.length, 'no duplicate hue in one cycle');
+  for (const hue of hues) {
+    assert.ok(Number.isInteger(hue) && hue >= 0 && hue < 360, `hue ${hue} is valid`);
+  }
 });
 
 // --- placement guards ---

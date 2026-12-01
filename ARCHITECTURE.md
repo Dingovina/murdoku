@@ -421,7 +421,10 @@ def generate(seed: int, difficulty: str) -> GenerationResult
   sample puzzle embedded in `js/mock.js` — uniqueness not guaranteed in the mock).
 - Pure-logic modules (`clues.js`, `portraits.js`, and the pure parts of `api.js`) must
   be DOM-free and covered by `node --test` tests in `frontend/tests/`.
-- Board: CSS grid `W×H`; voids not rendered; room = pastel tint `hsl(id*47 % 360, 45%, 88%)`;
+- Board: CSS grid `W×H`; voids not rendered; room = pastel accent tint: board.js
+  sets `--room-h` (hue from the curated `ROOM_HUES` palette, `roomHue(id)`) and
+  CSS supplies saturation/lightness per theme (`--room-sat`/`--room-lit`:
+  45%/88% light, 36%/28% dark) — 8 quiet hues, deterministic per room id;
   walls = thick borders between cells of different rooms / at borders / around voids;
   room badge (name, or number for legacy puzzles) in the corner cell; objects =
   inline SVG line icons from the `OBJECT_ICONS` registry in `js/board.js`
@@ -447,12 +450,41 @@ def generate(seed: int, difficulty: str) -> GenerationResult
   portrait → back to palette. Click an empty cell → red «✕» (никого нет), click again
   → remove. Misplaced person (after failed check) gets a red outline.
 - Right panel: clue list (clueToText), palette (suspects + victim ☠), difficulty select
-  (Легко/Средняя/Сложная/Эксперт), «Новая игра», accusation input with `<datalist>` of
-  suspect names, «Обвинить» button — enabled only when all N people are placed AND the
-  input resolves (trim + case-insensitive) to a suspect id; otherwise the request is
+  (Легко/Средняя/Сложная/Эксперт), «Новая игра», «Обвинить» button — enabled only when
+  all N people are placed AND exactly one suspect stands in the victim's room per the
+  user's placements (the accusation is derived, SPEC §7); otherwise the request is
   not sent.
 - Win: overlay «Дело раскрыто!» + killer name, board switched to the `solution` from
   the server response, button «Новая игра». Fail: stay on board, retry allowed.
+- Theming (`js/theme.js`): the choice lives in `localStorage` under `THEME_KEY`
+  ('murdoku-theme'); helpers (`normalizeTheme`, `loadTheme`, `storeTheme`,
+  `oppositeTheme`, `applyTheme`) take the storage/document as arguments and are
+  covered by `node --test` (anything but 'dark' normalizes to 'light', the default;
+  storage failures degrade to light instead of throwing). The persisted theme is
+  applied pre-paint by an inline snippet in `index.html` (main.js is a deferred
+  module — without it the page would flash light), then re-applied and wired by
+  `initTheme()` in main.js, which also syncs the toggle button (`aria-pressed`,
+  Russian aria-label «Включить тёмную/светлую тему») and `<meta name="theme-color">`.
+  The stylesheet stays single-sheet: dark noir only re-declares the custom
+  properties under `html[data-theme="dark"]` (+ `color-scheme: dark`), and both
+  themes keep text contrast >= 4.5:1 (dark, on the panel: ink 13.8:1, ink-soft
+  8.2:1, ink-faint 5.1:1; error 6.8:1 on its bg, ok 5.4:1 on the card, white on
+  the accent button 5.2:1; object ink >= 4.79:1 on every dark room tint).
+- Loading state: `setStatus(text, isError, busy)` toggles `.status--busy`
+  (CSS spinner) and `aria-busy` on the status pill. Puzzle generation shows
+  «Генерируем дело…», the check «Проверяем…», the reveal «Получаем решение…» —
+  all funnel through `setControlsEnabled(false)`, which disables every control
+  (incl. «Новая игра») and adds `.board--locked` to the board (`pointer-events:
+  none` + dimmed) for the whole in-flight window; cleared in the `finally`.
+- Entry animations are CSS keyframes only (`rise`, `cell-in`, `chip-in`):
+  board cells stagger diagonally by `--step = r + c` (set by board.js), clue list
+  items and palette chips cascade by `--i` (set by main.js), portraits and ✕ marks
+  pop in on placement; the global `prefers-reduced-motion` rule disables all of
+  them together with the smooth theme-switch transition.
+- Object icons: per-type stroke weight where the 0.34x partial-corner size needs
+  it — `armchair`/`sofa` at 2.0 (curled arms otherwise self-intersect into mud),
+  carpet's inner stripes thinned to 1.5; `svg(body, stroke)` builds the open tag,
+  the registry stays one line per type.
 - All UI text in Russian.
 
 ## 10. Testing & budgets

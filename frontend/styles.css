@@ -1,23 +1,146 @@
 /* Murdoku frontend styles. Full-viewport 16:9 layout; the board scales to the
-   space it gets via the --cell custom property (set by js/board.js). */
+   space it gets via the --cell custom property (set by js/board.js).
+
+   Theming: a single sheet. The light theme is the :root default; the dark noir
+   theme only re-declares the custom properties under html[data-theme="dark"]
+   (set on <html> by js/theme.js). Text in both themes keeps the review bar of
+   >= 4.5:1 contrast (see the comments on --ink-faint and --hint-ink). */
 
 :root {
   --cell: 64px; /* fallback; board.js fits the real value to the area */
   --wall: 3px solid var(--frame);
   --line: 1px solid var(--line-color);
+
+  /* ink */
   --ink: #26262e;
   --ink-soft: #565660;
-  --ink-faint: #6e6e78; /* 4.8:1 on --panel-bg; used for load-bearing notes */
+  --ink-faint: #6e6e78; /* 4.78:1 on --panel-bg; used for load-bearing notes */
+
+  /* structure */
   --frame: #3f3f4a;
   --line-color: rgba(38, 38, 46, 0.16);
+  --edge: rgba(38, 38, 46, 0.25);
+  --edge-soft: rgba(38, 38, 46, 0.15);
+  --edge-strong: rgba(38, 38, 46, 0.32);
+  --header-edge: rgba(38, 38, 46, 0.12);
+
+  /* accents */
   --accent: #a83a4c;
   --accent-strong: #8e2f40;
+  --accent-glow: rgba(168, 58, 76, 0.35);
   --ok: #2e7d46;
-  --obj: #45454e;
+  --error: #a83a4c;
+  --error-bg: #fdf1f3;
+  --error-edge: rgba(168, 58, 76, 0.35);
+  --mark: rgba(168, 58, 76, 0.85);
+  --mark-halo: rgba(255, 255, 255, 0.8);
+
+  /* surfaces */
   --paper: #f4f2ec;
+  --paper-glow: rgba(255, 255, 255, 0.65);
   --panel-bg: #faf9f4;
   --card: #ffffff;
+  --card-hover: #f0ede3;
+  --board-bg: #fdfcf8;
+  --marker-bg: #ece9df;
+  --hint-ink: #7a5e14; /* 5.03:1 on --hint-bg (was 4.04 with #8a6d1f) */
+  --hint-bg: #f7e9b8;
+
+  /* objects & rooms (room tint = hsl(var(--room-h) sat lit), hue per room) */
+  --obj: #45454e;
+  --room-sat: 45%;
+  --room-lit: 88%;
+  --badge-bg: rgba(255, 255, 255, 0.55);
+  --badge-ink: rgba(35, 35, 43, 0.8);
+  --badge-halo: rgba(255, 255, 255, 0.95);
+  --hatch: rgba(38, 38, 46, 0.06);
+
+  /* people (portrait circle = hsl(var(--chip-h) 45% var(--chip-lit))) */
+  --chip-ring: rgba(255, 255, 255, 0.85);
+  --chip-lit: 82%;
+  --chip-name-bg: rgba(255, 255, 255, 0.9);
+  --chip-name-shadow: rgba(38, 38, 46, 0.15);
+  --victim-ring: #cfcfcf;
+  --victim-ring-shadow: rgba(38, 38, 46, 0.35);
+
+  /* overlay + shadows */
+  --overlay-backdrop: rgba(24, 22, 30, 0.55);
+  --shadow-soft: 0 1px 2px rgba(38, 38, 46, 0.08);
+  --shadow-pop: 0 4px 10px rgba(38, 38, 46, 0.14);
+  --shadow-chip: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-panel: 0 2px 10px rgba(38, 38, 46, 0.06);
+  --shadow-board: 0 14px 34px rgba(38, 38, 46, 0.16), 0 3px 8px rgba(38, 38, 46, 0.1);
+  --shadow-ghost: 0 10px 24px rgba(20, 20, 26, 0.3);
+  --shadow-overlay: 0 24px 60px rgba(20, 20, 26, 0.4);
+
+  color-scheme: light;
 }
+
+/* Dark noir: a variable re-map, never a second stylesheet. Every text pair
+   below is checked against the 4.5:1 bar on its own background. */
+html[data-theme="dark"] {
+  --ink: #eceae4;                /* 13.8:1 on --panel-bg */
+  --ink-soft: #b9b6b0;           /* 8.2:1 on --panel-bg, 7.4:1 on --card */
+  --ink-faint: #918e88;          /* 5.07:1 on --panel-bg */
+
+  --frame: #56565f;
+  --line-color: rgba(236, 234, 228, 0.14);
+  --edge: rgba(236, 234, 228, 0.26);
+  --edge-soft: rgba(236, 234, 228, 0.16);
+  --edge-strong: rgba(236, 234, 228, 0.34);
+  --header-edge: rgba(236, 234, 228, 0.12);
+
+  --accent: #b34a5d;             /* white button text on it: 5.18:1 */
+  --accent-strong: #933646;
+  --accent-glow: rgba(179, 74, 93, 0.4);
+  --ok: #4fae6f;                 /* 5.44:1 on --card */
+  --error: #e39aa6;
+  --error-bg: #33202a;
+  --error-edge: rgba(227, 154, 166, 0.4); /* error text: 6.84:1 on --error-bg */
+  --mark: rgba(233, 141, 154, 0.92);
+  --mark-halo: rgba(16, 16, 20, 0.75);
+
+  --paper: #141419;
+  --paper-glow: rgba(255, 255, 255, 0.04);
+  --panel-bg: #1e1e25;
+  --card: #26262e;
+  --card-hover: #2e2e37;
+  --board-bg: #202027;
+  --marker-bg: #2e2e38;
+  --hint-ink: #d3b25e; /* 6.88:1 on --hint-bg */
+  --hint-bg: #332b16;
+
+  /* icon ink stays >= 4.79:1 against every dark room tint (sat 36% lit 28%) */
+  --obj: #d8d5cd;
+  --room-sat: 36%;
+  --room-lit: 28%;
+  --badge-bg: rgba(10, 10, 14, 0.5);
+  --badge-ink: rgba(236, 234, 228, 0.85);
+  --badge-halo: rgba(10, 10, 14, 0.9);
+  --hatch: rgba(255, 255, 255, 0.07);
+
+  --chip-ring: rgba(16, 16, 20, 0.85);
+  --chip-lit: 30%;
+  --chip-name-bg: rgba(16, 16, 20, 0.85);
+  --chip-name-shadow: rgba(0, 0, 0, 0.4);
+  --victim-ring: #4a4a55;
+  --victim-ring-shadow: rgba(236, 234, 228, 0.25);
+
+  --overlay-backdrop: rgba(5, 5, 8, 0.62);
+  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-pop: 0 4px 10px rgba(0, 0, 0, 0.5);
+  --shadow-chip: 0 1px 3px rgba(0, 0, 0, 0.6);
+  --shadow-panel: 0 2px 10px rgba(0, 0, 0, 0.45);
+  --shadow-board: 0 14px 34px rgba(0, 0, 0, 0.55), 0 3px 8px rgba(0, 0, 0, 0.4);
+  --shadow-ghost: 0 10px 24px rgba(0, 0, 0, 0.6);
+  --shadow-overlay: 0 24px 60px rgba(0, 0, 0, 0.55);
+
+  color-scheme: dark;
+}
+
+/* Theme toggle icon: moon in light (switch to dark), sun in dark. */
+html:not([data-theme="dark"]) .icon-sun { display: none; }
+html[data-theme="dark"] .icon-moon { display: none; }
 
 * { box-sizing: border-box; }
 
@@ -29,7 +152,7 @@ body {
   font-size: 16px;
   color: var(--ink);
   background:
-    radial-gradient(1200px 600px at 20% -10%, rgba(255, 255, 255, 0.65), transparent 60%),
+    radial-gradient(1200px 600px at 20% -10%, var(--paper-glow), transparent 60%),
     var(--paper);
   display: flex;
   flex-direction: column;
@@ -44,7 +167,8 @@ body {
   align-items: center;
   gap: 12px;
   padding: 10px 22px;
-  border-bottom: 1px solid rgba(38, 38, 46, 0.1);
+  border-bottom: 1px solid var(--header-edge);
+  animation: rise 0.3s ease-out backwards;
 }
 
 .header h1 {
@@ -57,8 +181,8 @@ body {
 .header__hint {
   margin-left: auto;
   font-size: 13px;
-  color: #8a6d1f;
-  background: #f7e9b8;
+  color: var(--hint-ink);
+  background: var(--hint-bg);
   border-radius: 999px;
   padding: 3px 12px;
 }
@@ -107,21 +231,22 @@ body {
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(38, 38, 46, 0.25) transparent;
+  scrollbar-color: var(--edge) transparent;
   display: flex;
   flex-direction: column;
   gap: 16px;
   background: var(--panel-bg);
-  border: 1px solid rgba(38, 38, 46, 0.14);
+  border: 1px solid var(--edge-soft);
   border-radius: 14px;
   padding: 18px 18px 20px;
-  box-shadow: 0 2px 10px rgba(38, 38, 46, 0.06);
+  box-shadow: var(--shadow-panel);
+  animation: rise 0.32s ease-out 0.05s backwards;
 }
 
 .panel__section { display: flex; flex-direction: column; gap: 8px; }
 
 .panel__section + .panel__section {
-  border-top: 1px dashed rgba(38, 38, 46, 0.14);
+  border-top: 1px dashed var(--edge-soft);
   padding-top: 16px;
 }
 
@@ -146,7 +271,7 @@ body {
   font: inherit;
   font-size: 15px;
   padding: 8px 12px;
-  border: 1px solid rgba(38, 38, 46, 0.25);
+  border: 1px solid var(--edge);
   border-radius: 10px;
   background: var(--card);
   color: var(--ink);
@@ -161,16 +286,16 @@ body {
   font-size: 15px;
   font-weight: 600;
   padding: 9px 16px;
-  border: 1px solid rgba(38, 38, 46, 0.25);
+  border: 1px solid var(--edge);
   border-radius: 10px;
   background: var(--card);
   color: var(--ink);
   cursor: pointer;
-  box-shadow: 0 1px 2px rgba(38, 38, 46, 0.08);
+  box-shadow: var(--shadow-soft);
   transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.05s ease;
 }
 
-.button:hover:not(:disabled) { background: #f0ede3; }
+.button:hover:not(:disabled) { background: var(--card-hover); }
 
 .button:active:not(:disabled) { transform: translateY(1px); box-shadow: none; }
 
@@ -183,13 +308,29 @@ body {
   background: var(--accent);
   border-color: var(--accent-strong);
   color: #fff;
-  box-shadow: 0 2px 6px rgba(168, 58, 76, 0.35);
+  box-shadow: 0 2px 6px var(--accent-glow);
 }
 
 .button--accent:hover:not(:disabled) { background: var(--accent-strong); }
 
 /* Muted actions: clear the board, give up and reveal the solution. */
 .button--secondary { color: var(--ink-soft); width: 100%; }
+
+/* Square icon-only button (theme toggle in the header). */
+.button--icon {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-soft);
+}
+
+.button--icon:hover:not(:disabled) { color: var(--ink); }
+
+.button--icon svg { width: 19px; height: 19px; }
 
 #clear-board { align-self: stretch; }
 
@@ -220,6 +361,8 @@ body {
   counter-increment: clue;
   position: relative;
   padding-left: 34px;
+  animation: rise 0.26s ease-out backwards;
+  animation-delay: calc(var(--i, 0) * 24ms);
 }
 
 .clues li::before {
@@ -236,8 +379,8 @@ body {
   font-size: 12px;
   font-weight: 700;
   color: var(--ink-soft);
-  background: #ece9df;
-  border: 1px solid rgba(38, 38, 46, 0.15);
+  background: var(--marker-bg);
+  border: 1px solid var(--edge-soft);
 }
 
 /* --- palette: suspects as cards --- */
@@ -252,31 +395,33 @@ body {
   position: static;
   inset: auto;
   padding: 8px 10px 7px;
-  border: 1px solid rgba(38, 38, 46, 0.16);
+  border: 1px solid var(--edge-soft);
   border-radius: 12px;
   background: var(--card);
   flex-direction: column;
   cursor: grab;
   touch-action: none;
-  box-shadow: 0 1px 2px rgba(38, 38, 46, 0.08);
+  box-shadow: var(--shadow-soft);
   transition: transform 0.12s ease, box-shadow 0.12s ease,
     border-color 0.12s ease, opacity 0.2s ease;
+  animation: rise 0.26s ease-out backwards;
+  animation-delay: calc(var(--i, 0) * 30ms);
 }
 
 .palette .chip:hover {
   transform: translateY(-2px);
-  border-color: rgba(38, 38, 46, 0.3);
-  box-shadow: 0 4px 10px rgba(38, 38, 46, 0.14);
+  border-color: var(--edge-strong);
+  box-shadow: var(--shadow-pop);
 }
 
 .palette .chip:active {
   transform: translateY(0);
-  box-shadow: 0 1px 3px rgba(38, 38, 46, 0.12);
+  box-shadow: var(--shadow-soft);
 }
 
 .palette .chip--placed { opacity: 0.25; cursor: default; box-shadow: none; }
 
-.palette .chip--placed:hover { transform: none; box-shadow: none; border-color: rgba(38, 38, 46, 0.16); }
+.palette .chip--placed:hover { transform: none; box-shadow: none; border-color: var(--edge-soft); }
 
 .palette .chip__circle { width: 46px; height: 46px; font-size: 18px; }
 
@@ -295,17 +440,31 @@ body {
   text-align: center;
   color: var(--ink-soft);
   background: var(--card);
-  border: 1px solid rgba(38, 38, 46, 0.14);
+  border: 1px solid var(--edge-soft);
   border-radius: 999px;
-  box-shadow: 0 1px 3px rgba(38, 38, 46, 0.08);
+  box-shadow: var(--shadow-soft);
 }
 
 .status:empty { visibility: hidden; }
 
 .status--error {
-  color: var(--accent);
-  background: #fdf1f3;
-  border-color: rgba(168, 58, 76, 0.35);
+  color: var(--error);
+  background: var(--error-bg);
+  border-color: var(--error-edge);
+}
+
+/* Waiting state: spinner + text while a request is in flight. */
+.status--busy::before {
+  content: "";
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  margin-right: 8px;
+  border: 2px solid var(--edge-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  vertical-align: -2px;
+  animation: spin 0.8s linear infinite;
 }
 
 /* --- board --- */
@@ -316,12 +475,19 @@ body {
   touch-action: none;
   margin: auto; /* centers when it fits; start-aligned (scrollable) when not */
   padding: 10px;
-  background: #fdfcf8;
+  background: var(--board-bg);
   border: 3px solid var(--frame);
   border-radius: 12px;
-  box-shadow:
-    0 14px 34px rgba(38, 38, 46, 0.16),
-    0 3px 8px rgba(38, 38, 46, 0.1);
+  box-shadow: var(--shadow-board);
+  transition: background-color 0.25s ease, border-color 0.25s ease,
+    box-shadow 0.25s ease, opacity 0.2s ease;
+}
+
+/* In-flight requests: the board stays visible but is dimmed and inert
+   (class toggled by main.js together with the disabled controls). */
+.board--locked {
+  pointer-events: none;
+  opacity: 0.7;
 }
 
 .cell {
@@ -331,6 +497,12 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  /* room accent: hue per room (set by board.js), sat/lit per theme */
+  background: hsl(var(--room-h, 210), var(--room-sat, 45%), var(--room-lit, 88%));
+  /* entry: diagonal wave via --step (r + c) set by board.js */
+  animation: cell-in 0.24s ease-out backwards;
+  animation-delay: calc(var(--step, 0) * 14ms);
+  transition: background-color 0.25s ease, border-color 0.25s ease;
 }
 
 /* Thin inner line by default, thick walls where marked. */
@@ -346,17 +518,17 @@ body {
   left: 5px;
   font-size: 11px;
   font-weight: 600;
-  color: rgba(35, 35, 43, 0.8);
+  color: var(--badge-ink);
   line-height: 1;
   white-space: nowrap;
   padding: 1px 4px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.55);
-  /* white halo so the name stays readable when it overflows the corner
-     cell onto neighbouring cells */
+  background: var(--badge-bg);
+  /* halo so the name stays readable when it overflows the corner cell onto
+     neighbouring cells */
   text-shadow:
-    0 0 3px rgba(255, 255, 255, 0.95),
-    0 0 2px rgba(255, 255, 255, 0.95);
+    0 0 3px var(--badge-halo),
+    0 0 2px var(--badge-halo);
   pointer-events: none;
 }
 
@@ -394,7 +566,7 @@ body {
 
 .cell--full {
   background-image: repeating-linear-gradient(
-    45deg, rgba(38, 38, 46, 0.05) 0 6px, transparent 6px 12px);
+    45deg, var(--hatch) 0 6px, transparent 6px 12px);
 }
 
 .cell--partial .obj {
@@ -422,6 +594,8 @@ body {
   cursor: pointer;
 }
 
+.cell .chip { animation: chip-in 0.16s ease-out; }
+
 .chip__circle {
   width: calc(var(--cell) * 0.62);
   height: calc(var(--cell) * 0.62);
@@ -431,16 +605,18 @@ body {
   justify-content: center;
   font-size: calc(var(--cell) * 0.3);
   font-weight: 700;
-  border: 2px solid rgba(255, 255, 255, 0.85);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  /* pastel portrait tint; hue set per person by board.js, lightness per theme */
+  background: hsl(var(--chip-h, 210), 45%, var(--chip-lit, 82%));
+  border: 2px solid var(--chip-ring);
+  box-shadow: var(--shadow-chip);
   overflow: hidden; /* composite SVG portraits clip to the circle */
 }
 
 .chip--victim .chip__circle {
-  border-color: #cfcfcf;
+  border-color: var(--victim-ring);
   box-shadow:
-    0 0 0 2px rgba(38, 38, 46, 0.35),
-    0 1px 3px rgba(0, 0, 0, 0.35);
+    0 0 0 2px var(--victim-ring-shadow),
+    var(--shadow-chip);
 }
 
 .chip--misplaced .chip__circle {
@@ -450,12 +626,12 @@ body {
 
 .chip__name {
   font-size: 11px;
-  background: rgba(255, 255, 255, 0.9);
+  background: var(--chip-name-bg);
   border-radius: 6px;
   padding: 1px 5px;
   line-height: 1.35;
   white-space: nowrap;
-  box-shadow: 0 1px 2px rgba(38, 38, 46, 0.15);
+  box-shadow: 0 1px 2px var(--chip-name-shadow);
 }
 
 .cell .mark {
@@ -467,9 +643,10 @@ body {
   justify-content: center;
   font-size: calc(var(--cell) * 0.6);
   font-weight: 700;
-  color: rgba(168, 58, 76, 0.85);
-  text-shadow: 0 0 3px rgba(255, 255, 255, 0.8);
+  color: var(--mark);
+  text-shadow: 0 0 3px var(--mark-halo);
   pointer-events: none;
+  animation: chip-in 0.12s ease-out;
 }
 
 /* Drag ghost follows the pointer. */
@@ -480,10 +657,10 @@ body {
   pointer-events: none;
   opacity: 0.92;
   background: var(--card);
-  border: 1px solid rgba(38, 38, 46, 0.2);
+  border: 1px solid var(--edge);
   border-radius: 12px;
   padding: 5px 7px;
-  box-shadow: 0 10px 24px rgba(20, 20, 26, 0.3);
+  box-shadow: var(--shadow-ghost);
 }
 
 .drag-ghost .chip__name { display: none; }
@@ -499,7 +676,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(24, 22, 30, 0.55);
+  background: var(--overlay-backdrop);
   backdrop-filter: blur(3px);
 }
 .overlay[hidden] {
@@ -516,7 +693,7 @@ body {
   flex-direction: column;
   gap: 14px;
   max-width: min(90vw, 480px);
-  box-shadow: 0 24px 60px rgba(20, 20, 26, 0.4);
+  box-shadow: var(--shadow-overlay);
   animation: overlay-pop 0.22s ease-out;
 }
 
@@ -535,6 +712,36 @@ body {
 .overlay__text { margin: 0; font-size: 17px; }
 
 .overlay .button { align-self: center; min-width: 180px; }
+
+/* --- entry animations (restrained; keyframes only, indices come from JS as
+   custom properties) and smooth theme switching --- */
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes cell-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes chip-in {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes spin {
+  to { transform: rotate(1turn); }
+}
+
+/* Smooth flip when the theme toggles (reduced-motion users get an instant
+   switch: the rule below kills every transition). */
+body, .header, .panel, .cell, .status, .select, .input,
+.clues li::before, .room-badge, .drag-ghost, .overlay__card {
+  transition: background-color 0.25s ease, border-color 0.25s ease,
+    color 0.25s ease, box-shadow 0.25s ease;
+}
 
 /* --- narrow fallback: stack, allow page scroll again --- */
 
