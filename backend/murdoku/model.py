@@ -480,6 +480,7 @@ _CLUE_FIELDS: dict[str, frozenset[str]] = {
     "room_has_object": frozenset({"person", "object_type"}),
     "room_not_has_object": frozenset({"person", "object_type"}),
     "adjacent_gender": frozenset({"person", "gender"}),
+    "not_alone": frozenset({"person"}),
     "south": frozenset({"person", "person2"}),
     "north": frozenset({"person", "person2"}),
     "east": frozenset({"person", "person2"}),

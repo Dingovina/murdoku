@@ -28,7 +28,9 @@ Backtracking with MRV over per-person candidate-cell bitmasks:
 - ``adjacent_gender`` (the person's room holds another person of a given
   gender) is verified exactly at complete assignments, with a sound
   optimistic static prune (rooms with no gender-g candidate are dropped
-  from the person's mask).
+  from the person's mask); ``not_alone`` (the room holds another person at
+  all) is verified the same way, pruned by rooms whose D1 capacity is
+  below two.
 
 Deterministic enumeration order: candidate cells in ascending index
 (row-major), MRV ties broken by lowest person index, killer branches in
@@ -224,7 +226,7 @@ class Prepared:
     __slots__ = (
         "geometry", "people", "n_people", "victim_idx", "suspects",
         "base", "c_clues", "d1", "room_cap", "d_lower_list", "no_empty",
-        "gender_checks", "people_by_gender",
+        "gender_checks", "people_by_gender", "alone_checks",
     )
 
     def __init__(self, puzzle: Puzzle, geometry: Geometry | None = None) -> None:
@@ -241,8 +243,10 @@ class Prepared:
         self._parse_c_clues(puzzle)
         self._parse_d_clues(puzzle)
         self._parse_gender_clues(puzzle)
+        self._parse_alone_clues(puzzle)
         self._propagate_c_clues()
         self._prune_gender_clues()
+        self._prune_alone_clues()
         self._restrict_victim_mask()
 
     # -- A/B clues: static per-person cell masks -----------------------
@@ -350,6 +354,34 @@ class Prepared:
             checks.append((i, clue.get("gender")))
         self.gender_checks = checks
         self.people_by_gender = {g: tuple(v) for g, v in by_gender.items()}
+
+    def _parse_alone_clues(self, puzzle: Puzzle) -> None:
+        """``not_alone`` {person} — the person's room holds at least one
+        OTHER person.  Verified exactly at complete assignments (room
+        counters are alive there); a cheap static prune drops candidates in
+        rooms whose clue-implied capacity is below two.
+        """
+        index = {pid: i for i, pid in enumerate(self.people)}
+        self.alone_checks = [
+            index[clue["person"]] for clue in puzzle.clues
+            if clue.get("kind") == "not_alone"
+            and clue.get("person") in index
+        ]
+
+    def _prune_alone_clues(self) -> None:
+        """Sound static prune for not_alone: a room whose D1 capacity is
+        below two people can never satisfy the clue, so those cells are
+        dropped from the person's mask."""
+        if not self.alone_checks:
+            return
+        base = self.base
+        room_cells = self.geometry.room_cells
+        allowed = 0
+        for rid in range(1, self.geometry.n_rooms + 1):
+            if self.room_cap[rid] >= 2:
+                allowed |= room_cells[rid]
+        for i in self.alone_checks:
+            base[i] &= allowed
 
     def _prune_gender_clues(self) -> None:
         """Sound optimistic static prune for adjacent_gender: a candidate
@@ -636,6 +668,7 @@ class Prepared:
         no_empty = self.no_empty
         gender_checks = self.gender_checks
         people_by_gender = self.people_by_gender
+        alone_checks = self.alone_checks
         n_rooms = geo.n_rooms
         people = self.people
         room_cells = geo.room_cells
@@ -675,6 +708,11 @@ class Prepared:
                     if not any(q_idx != p_idx
                                and room_id_of[assigned[q_idx]] == rid
                                for q_idx in people_by_gender.get(g, ())):
+                        return
+                # not_alone: the person's room holds at least one other
+                # person (the room counters are exact here)
+                for p_idx in alone_checks:
+                    if counts[room_id_of[assigned[p_idx]]] < 2:
                         return
                 yield {people[i]: (c // w, c % w)
                        for i, c in enumerate(assigned)}

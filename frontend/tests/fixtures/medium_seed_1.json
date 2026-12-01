@@ -341,9 +341,8 @@
       "object_type": "armchair"
     },
     {
-      "kind": "room_not_has_object",
-      "person": "suspect_5",
-      "object_type": "tv"
+      "kind": "not_alone",
+      "person": "suspect_5"
     },
     {
       "kind": "north",

@@ -15,7 +15,7 @@ const OPS = { eq: 'ровно', ne: 'не', gt: 'более', ge: 'не мене
 
 const DIR = { south: 'южнее', north: 'севернее', east: 'восточнее', west: 'западнее' };
 
-// adjacent_gender noun in the instrumental («рядом с женщиной»)
+// adjacent_gender noun in the instrumental («в одной комнате с женщиной»)
 const GENDER_NOUN = { m: 'мужчиной', f: 'женщиной' };
 
 /** 1 -> "человек"; 2–4 -> "человека"; 5+ and 11–14 -> "человек". */
@@ -80,6 +80,11 @@ function wasVerb(peopleMap, id) {
   return p.gender === 'f' ? 'была' : 'был';
 }
 
+/** «не один» / «не одна» for the not_alone template, same agreement. */
+function loneForm(peopleMap, id) {
+  return wasVerb(peopleMap, id) === 'была' ? 'одна' : 'один';
+}
+
 /**
  * Prepositional form of a room ("спальне"), or null when the room carries
  * no explicit forms (legacy room -> "Комната_{id}" fallback).  Lowercase:
@@ -110,8 +115,11 @@ export function clueToText(clue, peopleMap, roomsMap) {
     case 'adjacent_gender': {
       const noun = GENDER_NOUN[clue.gender];
       if (!noun) throw new Error('Unknown gender: ' + clue.gender);
-      return `${name(clue.person)} ${was(clue.person)} рядом с ${noun}`;
+      return `${name(clue.person)} ${was(clue.person)} в одной комнате с ${noun}`;
     }
+    case 'not_alone':
+      // «не один» / «не одна» agrees with the person's gender
+      return `${name(clue.person)} ${was(clue.person)} в комнате не ${loneForm(peopleMap, clue.person)}`;
     case 'south':
     case 'north':
     case 'east':

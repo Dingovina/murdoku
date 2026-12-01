@@ -54,6 +54,7 @@ def make_clues():
         {"kind": "room_not_has_object", "person": "suspect_2",
          "object_type": "bed"},
         {"kind": "adjacent_gender", "person": "suspect_1", "gender": "f"},
+        {"kind": "not_alone", "person": "suspect_2"},
         {"kind": "south", "person": "suspect_1", "person2": "suspect_2"},
         {"kind": "north", "person": "suspect_2", "person2": "suspect_1"},
         {"kind": "east", "person": "suspect_1", "person2": "suspect_2"},

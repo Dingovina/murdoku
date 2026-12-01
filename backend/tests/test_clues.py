@@ -117,6 +117,14 @@ def clue_is_true(puzzle, solution, clue):
                    and gender_of.get(pid) == clue["gender"]
                    and puzzle.room_of(solution[pid]) is room
                    for pid in solution)
+    if kind == "not_alone":
+        # another person in the same room (any person, victim included)
+        room = puzzle.room_of(solution[clue["person"]])
+        if room is None:
+            return False
+        return any(pid != clue["person"]
+                   and puzzle.room_of(solution[pid]) is room
+                   for pid in solution)
     if kind in ("south", "north", "east", "west"):
         a, b = solution[clue["person"]], solution[clue["person2"]]
         return {"south": a[0] > b[0], "north": a[0] < b[0],
@@ -413,6 +421,10 @@ def test_adjacent_gender_solver_matches_brute_force():
         [{"kind": "adjacent_gender", "person": "suspect_1", "gender": "f"}],
         [{"kind": "adjacent_gender", "person": "suspect_2", "gender": "m"}],
         [{"kind": "adjacent_gender", "person": "suspect_2", "gender": "f"}],
+        [{"kind": "not_alone", "person": "suspect_1"}],
+        [{"kind": "not_alone", "person": "suspect_2"}],
+        [{"kind": "not_alone", "person": "suspect_1"},
+         {"kind": "room_count", "room": 3, "count": 0, "op": "eq"}],
     ]
     for extra in variants:
         probe = Puzzle(3, 3, base.rooms, base.objects, base.people,
@@ -420,6 +432,26 @@ def test_adjacent_gender_solver_matches_brute_force():
         want = brute_force_count(probe)
         got = count_solutions(probe, 100)
         assert got == want, f"mismatch for {extra}: solver={got}, brute={want}"
+
+
+def test_not_alone_emission():
+    """not_alone {person}: emitted iff the suspect's room holds another
+    person — the victim counts too (ideas.md phase 6.1)."""
+    puzzle = gendered_puzzle()
+    # both suspects in room 1, victim in room 3 -> not_alone for both
+    together = {"suspect_1": (1, 1), "suspect_2": (0, 0), "victim": (2, 2)}
+    clues = enumerate_true_clues(puzzle, together)
+    assert sorted(c["person"] for c in clues
+                  if c["kind"] == "not_alone") == ["suspect_1", "suspect_2"]
+    # each suspect alone in their room -> no not_alone anywhere
+    split = {"suspect_1": (1, 1), "suspect_2": (0, 2), "victim": (2, 2)}
+    clues = enumerate_true_clues(puzzle, split)
+    assert [c for c in clues if c["kind"] == "not_alone"] == []
+    # alone WITH the victim still counts (the murder room)
+    murder = {"suspect_1": (0, 2), "suspect_2": (1, 0), "victim": (0, 0)}
+    clues = enumerate_true_clues(puzzle, murder)
+    assert [c for c in clues if c["kind"] == "not_alone"] == \
+        [{"kind": "not_alone", "person": "suspect_2"}]
 
 
 def test_adjacent_gender_unsatisfiable_when_gender_absent():

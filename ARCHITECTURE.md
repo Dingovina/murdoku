@@ -146,21 +146,27 @@ Registry (ids are English; RU display forms are a frontend concern, see §5):
 
 Clue `kind` whitelist (exact strings):
 `on, not_on, adjacent, not_adjacent, room_has_object, room_not_has_object,
-adjacent_gender, south, north, east, west, same_room, not_same_room,
+adjacent_gender, not_alone, south, north, east, west, same_room, not_same_room,
 room_count, no_empty_rooms`.
 
 Clue dict fields: `person`, `person2` (person ids), `object_type` (registry id),
 `gender` (`"m"`/`"f"`, only `adjacent_gender`), `room` (int room id), `count` (int),
-`op` (str). `no_empty_rooms` has no extra fields.
+`op` (str). `not_alone` carries only `person`; `no_empty_rooms` has no extra fields.
 
 `adjacent_gender` semantics (SPEC §4 B3): the person's room holds ANOTHER person
 of the given gender — any person counts (victim included, both for truth and for
 emission; its gender is public knowledge, and the clue never names the victim by
 id). Same-room, not orth-adjacent cells: two people can never occupy
 orth-adjacent cells because the distinct-rows/cols rule forbids sharing a row or
-column. For suspect-only rooms the full set already contains the stronger
+column — hence the RU wording «в одной комнате», not «рядом». For suspect-only
+rooms the full set already contains the stronger
 same_room clue, so the emission's genuinely new information is exactly the
 murder-room hints (victim-only rooms).
+
+`not_alone` semantics (SPEC §4 B4): the person's room holds at least one OTHER
+person (any, victim included). Weaker than `adjacent_gender` (no gender named)
+and fully covered by it over the full set, so it never shifts the uniqueness
+gate — emitted as a player-facing weaker variant (ideas.md utility metrics).
 
 ## 4. Puzzle JSON
 
@@ -205,7 +211,8 @@ Templates (P = person name, Q = personGenitive(person2)):
 | not_on | `{P} был не на {prep}` |
 | adjacent | `{P} был рядом {instr}` (instr already includes с/со) |
 | not_adjacent | `{P} был не рядом {instr}` |
-| adjacent_gender | `{P} был/была рядом с мужчиной/женщиной` (verb agrees with gender) |
+| adjacent_gender | `{P} был/была в одной комнате с мужчиной/женщиной` (verb agrees with gender) |
+| not_alone | `{P} был/была в комнате не один/не одна` (verb and один/одна agree with gender) |
 | room_has_object | `{P} был в комнате, где есть {nom}` |
 | room_not_has_object | `{P} был в комнате, где нет {gen}` |
 | south / north / east / west | `{P} был южнее / севернее / восточнее / западнее {Q}` |
@@ -240,12 +247,17 @@ def count_solutions(puzzle: Puzzle, limit: int = 2) -> int
   - `adjacent_gender` — the person's room holds another person of the given gender
     (same room; verified exactly at complete assignments, plus a sound optimistic
     static prune over rooms that some gender-g person could still occupy).
+  - `not_alone` — the person's room holds another person at all; verified exactly
+    at complete assignments (the room counters are exact there), plus a sound
+    static prune: rooms whose D1 capacity is below two are dropped from the
+    person's mask.
   - D-counters count **all** people incl. the victim.
   - Murder room = victim's room: exactly one suspect there (all other suspects outside).
 - Algorithm: backtracking with MRV; **place the victim first** (murder-room pruning
   applies immediately after); row/col usage bitmasks; per-person cell masks precomputed
-  from that person's A/B clues; C/D-clues checked on assignment events; `no_empty_rooms`
-  and `adjacent_gender` verified at complete assignments. Deterministic iteration order.
+  from that person's A/B clues; C/D-clues checked on assignment events; `no_empty_rooms`,
+  `adjacent_gender` and `not_alone` verified at complete assignments. Deterministic
+  iteration order.
 - Performance: `count_solutions` on a dense 9×9 N=9 puzzle with a few hundred clues
   — target < 100 ms typical (SPEC §5). `scripts/bench_solver.py` prints measured times.
 
@@ -257,7 +269,8 @@ def enumerate_true_clues(puzzle: Puzzle, solution: Mapping[str, Cell]) -> list[d
     # deterministic order (sort key: kind order as in SPEC §4, person number, object
     # type id, gender, room id, count, op index); only clue domains from SPEC §6
     # step 5: A/B per suspect × type present on the field; B3 adjacent_gender per
-    # suspect × gender present among the other suspects of the room; C1 ordered
+    # suspect × gender present among the other suspects of the room; B4 not_alone
+    # per suspect whose room holds another person; C1 ordered
     # pairs, C2/C3 unordered; D1 room × op × k ∈ 0..N (true combos only); D2 global
     # if true.
 def prune_clues(puzzle: Puzzle, clues: list[dict], rng: random.Random) -> list[dict]

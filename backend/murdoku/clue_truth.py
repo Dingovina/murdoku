@@ -118,6 +118,16 @@ class TruthContext:
                        and self._gender.get(other) == wanted
                        and self.puzzle.room_of(placement[other]) is room
                        for other in self._people)
+        if kind == "not_alone":
+            # the person's room holds at least one OTHER person (any person,
+            # the victim included — SPEC §4 B4)
+            room = self.puzzle.room_of(placement[clue["person"]])
+            pid = clue["person"]
+            if room is None:
+                return False
+            return any(other != pid
+                       and self.puzzle.room_of(placement[other]) is room
+                       for other in self._people)
         if kind in _DIRECTIONAL:
             return _DIRECTIONAL[kind](placement[clue["person"]],
                                       placement[clue["person2"]])

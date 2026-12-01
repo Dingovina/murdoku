@@ -192,12 +192,25 @@ test('subjects keep nominative real names in A/B/C templates', () => {
 test('adjacent_gender renders with the instrumental noun and verb agreement', () => {
   assert.equal(
     namedText({ kind: 'adjacent_gender', person: 'suspect_2', gender: 'f' }),
-    'Пётр был рядом с женщиной');
+    'Пётр был в одной комнате с женщиной');
   assert.equal(
     namedText({ kind: 'adjacent_gender', person: 'suspect_1', gender: 'm' }),
-    'Анна была рядом с мужчиной');
+    'Анна была в одной комнате с мужчиной');
   assert.throws(() => namedText(
     { kind: 'adjacent_gender', person: 'suspect_1', gender: 'x' }));
+});
+
+test('not_alone renders with gender-agreed «не один / не одна»', () => {
+  assert.equal(
+    namedText({ kind: 'not_alone', person: 'suspect_2' }),
+    'Пётр был в комнате не один');
+  assert.equal(
+    namedText({ kind: 'not_alone', person: 'suspect_1' }),
+    'Анна была в комнате не одна');
+  // legacy people without gender render masculine
+  assert.equal(
+    clueToText({ kind: 'not_alone', person: 'suspect_3' }, NAMED_PEOPLE),
+    'Подозреваемый_3 был в комнате не один');
 });
 
 test('clueToText has no trailing period', () => {

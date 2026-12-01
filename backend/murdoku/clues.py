@@ -8,6 +8,8 @@ solution, restricted to the SPEC §6 step-5 domains:
 - B3 (adjacent_gender): each suspect × each gender present among the OTHER
   people of the person's room (the victim included — its gender is public,
   and the clue never names it by id);
+- B4 (not_alone): each suspect whose room holds at least one other person
+  (redundant with B3 over the full set — never shifts the uniqueness gate);
 - C1: all ordered suspect pairs (south/north, east/west — only the true
   direction is listed, and none if the coordinate is equal);
 - C2/C3: all unordered suspect pairs (same/different room);
@@ -49,7 +51,7 @@ Cell = tuple[int, int]
 KIND_ORDER: tuple[str, ...] = (
     "on", "not_on", "adjacent", "not_adjacent",
     "room_has_object", "room_not_has_object",
-    "adjacent_gender",
+    "adjacent_gender", "not_alone",
     "south", "north", "east", "west",
     "same_room", "not_same_room",
     "room_count", "no_empty_rooms",
@@ -126,8 +128,8 @@ def enumerate_true_clues(puzzle: Puzzle,
                           else "room_not_has_object", **fields})
 
     # adjacent_gender: the person's room holds another person of the given
-    # gender («рядом с женщиной» — same-room semantics; orth-adjacent cells
-    # are impossible for two people under the distinct-rows/cols rule).
+    # gender («в одной комнате с женщиной» — same-room semantics; orth-adjacent
+    # cells are impossible for two people under the distinct-rows/cols rule).
     # EVERY person counts, the victim included (its gender is public
     # knowledge; the clue never names the victim by id) — for suspect-only
     # rooms the full set already holds the stronger same_room clue, so the
@@ -145,6 +147,19 @@ def enumerate_true_clues(puzzle: Puzzle,
         for g in near_genders:
             clues.append({"kind": "adjacent_gender",
                           "person": pid, "gender": g})
+
+    # not_alone: the person's room holds at least one OTHER person (the
+    # victim counts).  Redundant with the full set's adjacent_gender clues
+    # (any other person has a gender), so it never changes the uniqueness
+    # gate — it exists as a player-facing weaker variant and for the
+    # utility metrics (ideas.md phase 6.1).
+    for pid in suspects:
+        room = puzzle.room_of(solution[pid])
+        if room is None:
+            continue
+        if any(q != pid and puzzle.room_of(solution[q]) is room
+               for q in puzzle.people_ids()):
+            clues.append({"kind": "not_alone", "person": pid})
 
     # C1: ordered pairs; emit only the true direction (rows/cols of a valid
     # solution are pairwise distinct, but equality-safe all the same).
