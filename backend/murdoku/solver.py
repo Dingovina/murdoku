@@ -73,6 +73,13 @@ _C_KINDS = frozenset({
     "south", "north", "east", "west", "same_room", "not_same_room",
 })
 
+# B5 only_* kind -> index of the base-predicate layer in Geometry.type_masks
+_ONLY_KIND_LAYER = {
+    "only_on": 0,             # «on O» cell mask
+    "only_adjacent": 1,       # «adjacent to O» (same-room) cell mask
+    "only_room_has_object": 2,  # «room holds O» cell mask
+}
+
 
 def solutions(puzzle: Puzzle, limit: int) -> Iterator[dict[str, Cell]]:
     """Enumerate up to ``limit`` solutions as person_id -> (r, c) mappings."""
@@ -248,187 +255,174 @@ class Prepared:
         self.n_people = len(people)
         self.victim_idx = people.index("victim")
         self.suspects = [i for i, pid in enumerate(people) if pid != "victim"]
-        self.base = self._person_masks(puzzle, geo.allowed_mask)
-        self._apply_only_clue_masks(puzzle)
-        self._parse_c_clues(puzzle)
-        self._parse_d_clues(puzzle)
-        self._parse_gender_clues(puzzle)
-        self._parse_alone_clues(puzzle)
+        self._parse_clues(puzzle, geo)
         self._propagate_c_clues()
         self._prune_gender_clues()
         self._prune_alone_clues()
         self._restrict_victim_mask()
 
-    # -- A/B clues: static per-person cell masks -----------------------
+    # -- single-pass clue parsing ---------------------------------------
 
-    def _person_masks(self, puzzle: Puzzle, allowed_mask: int) -> list[int]:
-        geo = self.geometry
+    def _parse_clues(self, puzzle: Puzzle, geo: Geometry) -> None:
+        """One pass over the clue list computing everything the search needs:
+
+        - per-person A/B and B5 ``only_*`` cell masks (``self.base``) — both
+          are pure intersections over the person's own cell, so fold order
+          (A/B first, then only_*, as the previous separate passes did) is
+          irrelevant to the result;
+        - C-clue adjacency (``self.c_clues``);
+        - D1 room capacities / lower bounds and the ``no_empty_rooms`` flag;
+        - ``adjacent_gender`` checks and the ``not_alone`` / ``alone``
+          presence checks (verified exactly at complete assignments).
+
+        Equivalent to the former per-kind parse passes (``_person_masks``,
+        ``_apply_only_clue_masks``, ``_parse_c_clues``, ``_parse_d_clues``,
+        ``_parse_gender_clues``, ``_parse_alone_clues``), but single-pass:
+        greedy clue pruning builds hundreds of ``Prepared`` contexts per
+        generated puzzle, and every pass over ~600 clues costs real time.
+        """
+        n = self.n_people
+        index = {pid: i for i, pid in enumerate(self.people)}
         full = geo.full_mask
-        clues_by_person: dict[str, list[dict]] = {
-            pid: [] for pid in self.people}
-        for clue in puzzle.clues:
-            pid = clue.get("person")
-            if pid in clues_by_person:
-                clues_by_person[pid].append(clue)
-        needed = sorted({
-            clue["object_type"]
-            for clues in clues_by_person.values()
-            for clue in clues
-            if clue.get("kind") in _AB_KINDS
-            and isinstance(clue.get("object_type"), str)
-        })
-        type_masks = {t: geo.type_masks(t) for t in needed}
-        masks: list[int] = []
-        for pid in self.people:
-            mask = allowed_mask
-            for clue in clues_by_person[pid]:
-                kind = clue.get("kind")
-                if kind in _AB_KINDS:
-                    tm = type_masks[clue["object_type"]]
-                    if kind == "on":
-                        mask &= tm[0]
-                    elif kind == "not_on":
-                        mask &= full & ~tm[0]
-                    elif kind == "adjacent":
-                        mask &= tm[1]
-                    elif kind == "not_adjacent":
-                        mask &= full & ~tm[1]
-                    elif kind == "room_has_object":
-                        mask &= tm[2]
-                    else:  # room_not_has_object
-                        mask &= full & ~tm[2]
-            masks.append(mask & full)
-        return masks
+        base = [geo.allowed_mask] * n
+        type_cache: dict[str, tuple[int, int, int]] = {}
+        by_person: list[list[tuple[int, int, int, int]]] = [[] for _ in range(n)]
+        n_rooms = geo.n_rooms
+        cap = [n + 1] * (n_rooms + 1)
+        need = [0] * (n_rooms + 1)
+        d1: list[tuple[int, int, int]] = []
+        no_empty = False
+        gender_checks: list[tuple[int, str]] = []
+        not_alone_checks: list[int] = []
+        alone_checks: list[int] = []
 
-    # -- B5 only_* clues: static per-person cell masks -----------------
-
-    _ONLY_KIND_LAYER = {
-        "only_on": 0,             # «on O» cell mask
-        "only_adjacent": 1,       # «adjacent to O» (same-room) cell mask
-        "only_room_has_object": 2,  # «room holds O» cell mask
-    }
-
-    def _apply_only_clue_masks(self, puzzle: Puzzle) -> None:
-        """B5 ``only_*`` kinds as static per-person cell masks.
-
-        The clue holds iff the named person's cell satisfies the base
-        predicate and NO other person's cell does.  All three base
-        predicates depend only on the person's own cell (object positions
-        are static), so the premise is a mask on the named person and the
-        uniqueness half is the exact complement mask on every other person
-        — no completion check needed, and an unsatisfiable premise empties
-        the person's mask like any A/B clue.
-        """
-        index = {pid: i for i, pid in enumerate(self.people)}
-        base = self.base
-        full = self.geometry.full_mask
         for clue in puzzle.clues:
             kind = clue.get("kind")
-            layer = self._ONLY_KIND_LAYER.get(kind)
-            if layer is None:
+            # room_count is the most frequent emitted kind; test it first
+            if kind == "room_count":
+                room, k, op = clue.get("room"), clue.get("count"), \
+                    clue.get("op")
+                code = _OP_CODES.get(op) if isinstance(op, str) else None
+                if (isinstance(room, int) and isinstance(k, int)
+                        and code is not None and 1 <= room <= n_rooms):
+                    d1.append((room, code, k))
+                    if code in (_OP_EQ, _OP_LE):
+                        room_cap = k
+                    elif code == _OP_LT:
+                        room_cap = k - 1
+                    else:
+                        room_cap = n + 1
+                    if room_cap < cap[room]:
+                        cap[room] = room_cap
+                    room_need = 0
+                    if code in (_OP_EQ, _OP_GE):
+                        room_need = k
+                    elif code == _OP_GT:
+                        room_need = k + 1
+                    if room_need > need[room]:
+                        need[room] = room_need
                 continue
-            i = index.get(clue.get("person"))
-            if i is None:
-                # unknown person: reachable only without validate() (clue_truth
-                # raises on the same input, so skipping keeps parity for
-                # well-formed puzzles and fails loudly elsewhere)
+            layer = _ONLY_KIND_LAYER.get(kind)
+            if layer is not None:
+                # B5 only_*: premise mask on the named person, exact
+                # complement mask on every other person (the base predicates
+                # depend only on the person's own cell — no completion check)
+                i = index.get(clue.get("person"))
+                if i is None:
+                    continue
+                otype = clue.get("object_type")
+                if isinstance(otype, str):
+                    pred = geo.type_masks(otype)[layer]
+                else:
+                    pred = 0  # malformed type: the premise is unsatisfiable
+                base[i] &= pred
+                others = full & ~pred
+                for j in range(n):
+                    if j != i:
+                        base[j] &= others
                 continue
-            otype = clue.get("object_type")
-            if isinstance(otype, str):
-                pred = self.geometry.type_masks(otype)[layer]
-            else:
-                pred = 0  # malformed type: the premise is unsatisfiable
-            base[i] &= pred
-            others = full & ~pred
-            for j in range(self.n_people):
-                if j != i:
-                    base[j] &= others
+            if kind in _AB_KINDS:
+                i = index.get(clue.get("person"))
+                if i is None:
+                    continue
+                otype = clue["object_type"]
+                tm = type_cache.get(otype)
+                if tm is None:
+                    tm = geo.type_masks(otype)
+                    type_cache[otype] = tm
+                if kind == "on":
+                    base[i] &= tm[0]
+                elif kind == "not_on":
+                    base[i] &= full & ~tm[0]
+                elif kind == "adjacent":
+                    base[i] &= tm[1]
+                elif kind == "not_adjacent":
+                    base[i] &= full & ~tm[1]
+                elif kind == "room_has_object":
+                    base[i] &= tm[2]
+                else:  # room_not_has_object
+                    base[i] &= full & ~tm[2]
+                continue
+            if kind in _C_KINDS:
+                p1, p2 = clue.get("person"), clue.get("person2")
+                i = index.get(p1) if isinstance(p1, str) else None
+                j = index.get(p2) if isinstance(p2, str) else None
+                if i is None or j is None:
+                    continue
+                row_sign = col_sign = room_req = 0
+                if kind == "south":        # row(P1) > row(P2)
+                    row_sign = 1
+                elif kind == "north":      # row(P1) < row(P2)
+                    row_sign = -1
+                elif kind == "east":       # col(P1) > col(P2)
+                    col_sign = 1
+                elif kind == "west":       # col(P1) < col(P2)
+                    col_sign = -1
+                elif kind == "same_room":
+                    room_req = 1
+                else:                      # not_same_room
+                    room_req = -1
+                by_person[i].append((j, row_sign, col_sign, room_req))
+                by_person[j].append((i, -row_sign, -col_sign, room_req))
+            elif kind == "no_empty_rooms":
+                no_empty = True
+            elif kind == "adjacent_gender":
+                # the person's room holds ANOTHER person of the given gender;
+                # like the D clues it cannot be a per-cell mask: enforced
+                # exactly at complete assignments, with a sound optimistic
+                # static prune.  The gender is kept verbatim: a gender nobody
+                # has (or a malformed value) makes the clue UNSATISFIABLE,
+                # matching clue_truth's always-false verdict — never silently
+                # dropped
+                i = index.get(clue.get("person"))
+                if i is not None:
+                    gender_checks.append((i, clue.get("gender")))
+            elif kind == "not_alone":
+                i = index.get(clue.get("person"))
+                if i is not None:
+                    not_alone_checks.append(i)
+            elif kind == "alone":
+                i = index.get(clue.get("person"))
+                if i is not None:
+                    alone_checks.append(i)
 
-    # -- C clues: pairwise constraints checked on assignment ------------
-
-    def _parse_c_clues(self, puzzle: Puzzle) -> None:
-        index = {pid: i for i, pid in enumerate(self.people)}
-        by_person: list[list[tuple[int, int, int, int]]] = \
-            [[] for _ in range(self.n_people)]
-        for clue in puzzle.clues:
-            kind = clue.get("kind")
-            if kind not in _C_KINDS:
-                continue
-            p1, p2 = clue.get("person"), clue.get("person2")
-            i = index.get(p1) if isinstance(p1, str) else None
-            j = index.get(p2) if isinstance(p2, str) else None
-            if i is None or j is None:
-                continue
-            row_sign = col_sign = room_req = 0
-            if kind == "south":        # row(P1) > row(P2)
-                row_sign = 1
-            elif kind == "north":      # row(P1) < row(P2)
-                row_sign = -1
-            elif kind == "east":       # col(P1) > col(P2)
-                col_sign = 1
-            elif kind == "west":       # col(P1) < col(P2)
-                col_sign = -1
-            elif kind == "same_room":
-                room_req = 1
-            else:                      # not_same_room
-                room_req = -1
-            by_person[i].append((j, row_sign, col_sign, room_req))
-            by_person[j].append(
-                (i, -row_sign, -col_sign, room_req))
+        self.base = base
         self.c_clues = by_person
-
-    # -- adjacent_gender: room-level gender presence --------------------
-
-    def _parse_gender_clues(self, puzzle: Puzzle) -> None:
-        """``adjacent_gender`` {person, gender} — the person's room holds
-        ANOTHER person of the given gender (same-room semantics; orth-cell
-        adjacency is impossible under the distinct-rows/cols rule).  Like
-        the D clues it cannot be a per-cell mask: enforced exactly at
-        complete assignments, with a sound optimistic static prune.
-        """
-        index = {pid: i for i, pid in enumerate(self.people)}
+        self.d1 = d1
+        self.room_cap = cap
+        self.d_lower_list = tuple((rid, need[rid])
+                                  for rid in range(1, n_rooms + 1)
+                                  if need[rid])
+        self.no_empty = no_empty
+        self.gender_checks = gender_checks
         by_gender: dict[str, list[int]] = {}
         for person in puzzle.people:
             if person.gender in ("m", "f"):
                 by_gender.setdefault(person.gender, []).append(
                     index[person.id])
-        checks: list[tuple[int, str]] = []
-        for clue in puzzle.clues:
-            if clue.get("kind") != "adjacent_gender":
-                continue
-            i = index.get(clue.get("person"))
-            if i is None:
-                # unknown person: reachable only without validate() (clue_truth
-                # raises on the same input, so skipping keeps parity for
-                # well-formed puzzles and fails loudly elsewhere)
-                continue
-            # the gender is kept verbatim: a gender nobody has (or a malformed
-            # value) makes the clue UNSATISFIABLE, matching clue_truth's
-            # always-false verdict — never silently dropped
-            checks.append((i, clue.get("gender")))
-        self.gender_checks = checks
         self.people_by_gender = {g: tuple(v) for g, v in by_gender.items()}
-
-    def _parse_alone_clues(self, puzzle: Puzzle) -> None:
-        """Room-population presence kinds, both ``{person}`` only:
-
-        - ``not_alone`` — the person's room holds at least one OTHER person;
-        - ``alone`` — the negation: the person's room holds no other person.
-
-        Both are verified exactly at complete assignments (room counters
-        are alive there); cheap static prunes in ``_prune_alone_clues``.
-        """
-        index = {pid: i for i, pid in enumerate(self.people)}
-        self.not_alone_checks = [
-            index[clue["person"]] for clue in puzzle.clues
-            if clue.get("kind") == "not_alone"
-            and clue.get("person") in index
-        ]
-        self.alone_checks = [
-            index[clue["person"]] for clue in puzzle.clues
-            if clue.get("kind") == "alone"
-            and clue.get("person") in index
-        ]
+        self.not_alone_checks = not_alone_checks
+        self.alone_checks = alone_checks
 
     def _prune_alone_clues(self) -> None:
         """Sound static prunes for the presence kinds: ``not_alone`` needs
@@ -761,15 +755,16 @@ class Prepared:
             capped |= room_cells[victim_room]
         assigned_count = 1
         remaining = n - 1
+        zero_rooms = n_rooms - 1  # rooms 1..n_rooms whose counter is still 0
 
         def dfs():
             nonlocal assigned_count, remaining, blocked_rows, blocked_cols
-            nonlocal capped
+            nonlocal capped, zero_rooms
             if assigned_count == n:
                 for (room, op, k) in d1:
                     if not _d1_ok(counts[room], op, k):
                         return
-                if no_empty and counts.count(0) > 1:
+                if no_empty and zero_rooms:
                     return  # counts[0] is always 0 (rooms are 1-based)
                 # adjacent_gender: the person's room must hold another
                 # person of the required gender (any person counts); a
@@ -795,9 +790,28 @@ class Prepared:
             for room, need in d_lower_list:
                 if need - counts[room] > remaining:
                     return
-            if no_empty and counts.count(0) - 1 > remaining:
+            if no_empty and zero_rooms > remaining:
                 return
             avail = full & ~blocked_rows & ~blocked_cols & ~capped
+            # every room with an unmet lower bound must still be reachable
+            # by enough unassigned people; the reachability counts are
+            # folded into the MRV scan below (same numbers, one scan
+            # instead of one scan per lacking room)
+            reach_rooms = reach_lack = reach_masks = ()
+            reach_able = ()
+            if d_lower_list:
+                rr = []
+                rl = []
+                for (room, need) in d_lower_list:
+                    lacking = need - counts[room]
+                    if lacking > 0:
+                        rr.append(room)
+                        rl.append(lacking)
+                if rr:
+                    reach_rooms = rr
+                    reach_lack = rl
+                    reach_masks = [room_cells[room] for room in rr]
+                    reach_able = [0] * len(rr)
             best_p = -1
             best_cnt = full.bit_count() + 1  # > any candidate count
             best_mask = 0
@@ -805,24 +819,18 @@ class Prepared:
                 if assigned[p] >= 0:
                     continue
                 m = b & avail
+                if reach_rooms:
+                    for ri, rmask in enumerate(reach_masks):
+                        if m & rmask:
+                            reach_able[ri] += 1
                 cnt = m.bit_count()
                 if cnt < best_cnt:
                     best_cnt, best_p, best_mask = cnt, p, m
                     if cnt == 0:
                         return
-            if d_lower_list:
-                # every room with an unmet lower bound must still be
-                # reachable by enough unassigned people
-                for room, need in d_lower_list:
-                    lacking = need - counts[room]
-                    if lacking <= 0:
-                        continue
-                    rc = room_cells[room]
-                    able = 0
-                    for p, b in enumerate(bases):
-                        if assigned[p] < 0 and b & avail & rc:
-                            able += 1
-                    if able < lacking:
+            if reach_rooms:
+                for ri in range(len(reach_rooms)):
+                    if reach_able[ri] < reach_lack[ri]:
                         return
             p = best_p
             c_checks = c_clues[p]
@@ -876,6 +884,8 @@ class Prepared:
                 assigned_count += 1
                 remaining -= 1
                 counts[room] += 1
+                if counts[room] == 1:
+                    zero_rooms -= 1
                 room_full = counts[room] == room_cap[room]
                 if room_full:
                     capped |= room_cells[room]
@@ -887,6 +897,8 @@ class Prepared:
                 if room_full:
                     capped &= ~room_cells[room]
                 counts[room] -= 1
+                if counts[room] == 0:
+                    zero_rooms += 1
                 remaining += 1
                 assigned_count -= 1
                 assigned[p] = -1

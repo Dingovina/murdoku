@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from random import Random
 from time import perf_counter
 
-from .clues import enumerate_true_clues, prune_clues
+from .clues import PruneAborted, enumerate_true_clues, prune_clues
 from .model import (
     OBJECT_TYPE_IDS,
     OBJECT_TYPES,
@@ -207,16 +207,45 @@ def _attempt(rng: Random, params: dict):
     full_puzzle = Puzzle(size, size, rooms, objects, people, tuple(full))
     if count_solutions(full_puzzle, 2) != 1:
         return None
-    kept = prune_clues(full_puzzle, full, rng)
     # every suspect must appear in at least one kept clue (ideas.md): a
     # suspect referenced by nothing is unconstrained trivia for the player.
     # A miss rejects the whole (already unique) attempt — repairing by
     # re-adding a dropped clue would be possible, but the measured rejection
     # rate was accepted (PROGRESS 2026-11-26, фаза 4а).  Direction clues
     # count via person2 as well.
+    #
+    # The mention counts also drive an early abort inside prune_clues: once
+    # a drop removes some suspect's last reference, the final kept set (a
+    # subset) cannot mention them either, so the attempt is doomed and the
+    # remaining probes would be wasted.  Probes consume no RNG, so aborting
+    # leaves the stream exactly where a full prune plus rejection would end
+    # — the seed -> puzzle mapping is unchanged (result-preserving).
+    suspects = set(skeleton.suspect_ids())
+    mentions: dict[str, int] = {}
+    for clue in full:
+        for key in ("person", "person2"):
+            pid = clue.get(key)
+            if pid in suspects:
+                mentions[pid] = mentions.get(pid, 0) + 1
+
+    def last_mention_lost(dropped: dict) -> bool:
+        lost = False
+        for key in ("person", "person2"):
+            pid = dropped.get(key)
+            if pid in mentions:
+                mentions[pid] -= 1
+                if mentions[pid] == 0:
+                    lost = True
+        return lost
+
+    try:
+        kept = prune_clues(full_puzzle, full, rng,
+                           abort_when=last_mention_lost)
+    except PruneAborted:
+        return None
     mentioned = {clue[key] for clue in kept for key in ("person", "person2")
                  if key in clue}
-    if not set(skeleton.suspect_ids()) <= mentioned:
+    if not suspects <= mentioned:
         return None
     final = Puzzle(size, size, rooms, objects, people, tuple(kept))
     if count_solutions(final, 2) != 1:

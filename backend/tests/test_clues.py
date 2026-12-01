@@ -12,6 +12,7 @@ from random import Random
 from murdoku.clues import (
     KIND_ORDER,
     OP_ORDER,
+    PruneAborted,
     enumerate_true_clues,
     prune_clues,
 )
@@ -750,3 +751,27 @@ def test_prune_on_minimal_list_is_noop():
     full = enumerate_true_clues(puzzle, SCENARIO_SOLUTION)
     kept = prune_clues(puzzle, full, Random(3))
     assert prune_clues(puzzle, kept, Random(3)) == kept
+
+
+def test_prune_abort_when_callback():
+    """``abort_when`` fires after an applied drop; PruneAborted propagates.
+    A never-firing guard leaves the result identical to plain prune_clues
+    (the generator's suspect-mention guard relies on this contract)."""
+    puzzle = scenario_puzzle()
+    full = enumerate_true_clues(puzzle, SCENARIO_SOLUTION)
+    dropped = []
+
+    def abort_on_first(clue):
+        dropped.append(clue)
+        return True
+
+    with pytest.raises(PruneAborted):
+        prune_clues(puzzle, full, Random(99), abort_when=abort_on_first)
+    # Random(99) drops at least one clue before minimality (see
+    # test_prune_keeps_uniqueness_and_is_minimal), so the abort happened
+    assert dropped
+
+    kept_plain = prune_clues(puzzle, full, Random(99))
+    kept_never = prune_clues(puzzle, full, Random(99),
+                             abort_when=lambda clue: False)
+    assert kept_never == kept_plain

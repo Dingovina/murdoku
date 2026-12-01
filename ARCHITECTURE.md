@@ -18,7 +18,12 @@ Agents never `git commit` — the orchestrator reviews and commits.
 
 ## 1. Stack
 
-- Python >= 3.12 (3.14 in this env). Core (model/solver/generator/clues): **stdlib only**.
+- Python >= 3.12 (3.15 in this env). Core (model/solver/generator/clues): **stdlib only**.
+  External libraries for the core are sanctioned by the user (2026-12-01, ideas.md)
+  and are adopted deliberately: as an optional extra with a pure-stdlib fallback,
+  determinism untouched. The first candidate — an OR-tools CP-SAT solver engine —
+  was evaluated and rejected on measurement (2026-12-01, see §6), so the core
+  currently ships with no third-party dependency of its own.
 - Server: **Starlette + uvicorn** (no pydantic), tokens via `cryptography` Fernet.
 - Frontend: **vanilla JS ES-modules**, no build step, served by the backend as static files.
 - Backend tests: pytest. Frontend pure-logic tests: `node --test`.
@@ -286,6 +291,21 @@ def count_solutions(puzzle: Puzzle, limit: int = 2) -> int
   from that person's A/B clues; C/D-clues checked on assignment events; `no_empty_rooms`,
   `adjacent_gender` and `not_alone` verified at complete assignments. Deterministic
   iteration order.
+- Implementation notes (perf, result-preserving — same solutions in the same order):
+  - clue parsing in `Prepared` is a **single pass** over the clue list (the former
+    per-kind parse passes computed the same fields in six sweeps; greedy clue
+    pruning builds hundreds of `Prepared` contexts per generated puzzle);
+  - the D1 lower-bound reachability check is folded into the MRV scan (one pass
+    over the person masks instead of one per lacking room), and the empty-room
+    count is a running counter instead of a `counts.count(0)` scan per node;
+  - `solutions`/`count_solutions` results, including enumeration order, are
+    unchanged by both.
+- Alternative engines (2026-12-01 evaluation): an OR-tools CP-SAT model over the
+  prepared masks (10.0.0rc1 installs on Python 3.15) was differential-fuzzed
+  against this solver on 160 puzzle/probe comparisons (0 mismatches) and timed
+  on real prune workloads: 21.2 s vs 2.4 s and 39.7 s vs 13.3 s per prune —
+  per-probe Python model construction (~30-40 ms) loses to the bitmask search
+  (~2-19 ms). Not integrated; `ortools` is not a project dependency.
 - Performance: `count_solutions` on a dense 9×9 N=9 puzzle with a few hundred clues
   — target < 100 ms typical (SPEC §5). `scripts/bench_solver.py` prints measured times.
 
@@ -304,12 +324,18 @@ def enumerate_true_clues(puzzle: Puzzle, solution: Mapping[str, Cell]) -> list[d
     # C1 ordered
     # pairs, C2/C3 unordered; D1 room × op × k ∈ 0..N (true combos only); D2 global
     # if true.
-def prune_clues(puzzle: Puzzle, clues: list[dict], rng: random.Random) -> list[dict]
+def prune_clues(puzzle: Puzzle, clues: list[dict], rng: random.Random,
+                abort_when: Callable[[dict], bool] | None = None) -> list[dict]
     # two-pass greedy thinning (one rng stream): pass 1 shuffles and probes only the
     # directional C1 clues, pass 2 the rest; drop a clue if count_solutions(puzzle
     # without it, limit=2) == 1; returns the locally-minimal set; caller asserts final
     # count == 1. Directionals are probed first, so kept sets rarely contain any
     # (SPEC §6 step 5).
+    # abort_when (optional) is called with each dropped clue right after the drop;
+    # a truthy return raises PruneAborted. Probes and drops consume no RNG, so an
+    # aborted prune sits at the exact rng position a completed prune would reach —
+    # a caller whose guard mirrors a post-prune rejection gets the identical final
+    # outcome while skipping the remaining probes (raises PruneAborted).
 
 # generator.py
 @dataclass
@@ -330,6 +356,13 @@ def generate(seed: int, difficulty: str) -> GenerationResult
   room holds ≥ 1 object instance; every suspect appears in ≥ 1 kept clue.
 - One `random.Random(seed)` for the whole pipeline; ≤ 50 attempts per step; on
   exhaustion restart the outer attempt (same RNG), ≤ 40 outer attempts.
+- Suspect-mention guard (ideas.md invariant "every suspect appears in ≥ 1 kept
+  clue") doubles as an early-abort: the generator counts each suspect's mentions
+  in the full set and passes an `abort_when` guard to `prune_clues`; the first
+  drop that removes a suspect's last reference abandons the attempt (the
+  outcome is identical to running the prune to completion and failing the
+  mention check — probes consume no RNG — so the seed -> puzzle mapping is
+  unchanged; only wasted probes are saved).
 - Objects: pick class first (P(full) = 0.4), then a uniform type within the class
   (bed only reachable via the partial branch); distinct cells; bed = random cell +
   random orth neighbor in the same room.

@@ -43,7 +43,7 @@ clues only ever grows the solution set); the caller asserts its solution
 count is exactly 1.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from random import Random
 
 from . import solver
@@ -256,8 +256,16 @@ def enumerate_true_clues(puzzle: Puzzle,
     return clues
 
 
+class PruneAborted(RuntimeError):
+    """Raised by ``prune_clues`` when its ``abort_when`` guard declares the
+    prune outcome already decided (the generator uses it to abandon a
+    doomed attempt before paying for the remaining probes)."""
+
+
 def prune_clues(puzzle: Puzzle, clues: list[dict],
-                rng: Random) -> list[dict]:
+                rng: Random,
+                abort_when: Callable[[dict], bool] | None = None
+                ) -> list[dict]:
     """Greedy SPEC §6 thinning, directional clues probed first.
 
     Pass 1 shuffles (with ``rng``) only the C1 directional clues and probes
@@ -271,6 +279,14 @@ def prune_clues(puzzle: Puzzle, clues: list[dict],
     Probes reuse a single shared ``Geometry``, so per-probe preparation only
     rebuilds the clue-dependent masks; results are identical to plain
     ``count_solutions`` calls.
+
+    ``abort_when`` (optional) is called with each dropped clue right after
+    the drop is applied; a truthy return aborts the prune with
+    ``PruneAborted``.  Probes and drops consume no RNG, so an aborted prune
+    sits at the exact RNG stream position a completed prune would reach,
+    and the kept set only shrinks from there — a caller whose guard mirrors
+    a post-prune rejection gets the identical final outcome while skipping
+    the remaining probes (the generator's suspect-mention guard).
     """
     kept = list(clues)
     directional = [c for c in kept if c["kind"] in _DIRECTIONAL_KINDS]
@@ -287,6 +303,10 @@ def prune_clues(puzzle: Puzzle, clues: list[dict],
                        puzzle.objects, puzzle.people, tuple(probe_clues))
         if solver.Prepared(probe, geometry).count_solutions(2) == 1:
             kept = probe_clues
+            if abort_when is not None and abort_when(clue):
+                raise PruneAborted(
+                    f"prune aborted: {clue} was the last reference of some "
+                    f"tracked entity")
     return kept
 
 
