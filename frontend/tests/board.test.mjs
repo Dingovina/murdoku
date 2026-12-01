@@ -405,6 +405,33 @@ test('board sizing: setCellSize writes --cell; fitToArea no-ops without a measur
   assert.equal(board.fitToArea(null), null);
 });
 
+test('fitToArea subtracts area padding and board frame before fitting', () => {
+  const board = makeBoard(); // 6x6 sample puzzle
+  const area = new FakeEl('div');
+  area.getBoundingClientRect = () => ({ width: 686, height: 526 });
+  board.container.getBoundingClientRect = () => ({ width: 0, height: 0 });
+  // .board frame: 10px padding + 3px border on every side
+  const boardBox = {
+    paddingLeft: '10px', paddingRight: '10px',
+    paddingTop: '10px', paddingBottom: '10px',
+    borderLeftWidth: '3px', borderRightWidth: '3px',
+    borderTopWidth: '3px', borderBottomWidth: '3px',
+  };
+  const saved = globalThis.getComputedStyle;
+  globalThis.getComputedStyle = (el) => (el === area
+    ? { paddingLeft: '30px', paddingRight: '30px', paddingTop: '20px', paddingBottom: '20px' }
+    : boardBox);
+  try {
+    // avail = (686 - 60 - 26) x (526 - 40 - 26) = 600 x 460
+    // -> floor(min(600/6, 460/6)) = 76
+    assert.equal(board.fitToArea(area), 76);
+    assert.equal(board.container.style['--cell'], '76px');
+  } finally {
+    if (saved === undefined) delete globalThis.getComputedStyle;
+    else globalThis.getComputedStyle = saved;
+  }
+});
+
 test('unknown object type falls back to the ❓ glyph and stays droppable', () => {
   const puzzle = JSON.parse(JSON.stringify(L_PUZZLE));
   puzzle.objects = [{ id: 'obj_x', type: 'fountain', cells: [{ r: 2, c: 2 }] }];

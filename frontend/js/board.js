@@ -516,11 +516,11 @@ export class Board {
     chip.title = person.name;
     const circle = document.createElement('span');
     circle.className = 'chip__circle';
-    const svg = portraitSvg(person);
-    if (svg) {
+    const portrait = portraitSvg(person);
+    if (portrait) {
       // composite suspect portrait; the pastel circle tints the background
       circle.style.background = `hsl(${p.hue}, 45%, 82%)`;
-      circle.innerHTML = svg;
+      circle.innerHTML = portrait;
     } else {
       circle.style.background = p.bg;
       circle.style.color = p.fg;

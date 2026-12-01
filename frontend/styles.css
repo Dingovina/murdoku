@@ -7,7 +7,7 @@
   --line: 1px solid var(--line-color);
   --ink: #26262e;
   --ink-soft: #565660;
-  --ink-faint: #8b8b95;
+  --ink-faint: #6e6e78; /* 4.8:1 on --panel-bg; used for load-bearing notes */
   --frame: #3f3f4a;
   --line-color: rgba(38, 38, 46, 0.16);
   --accent: #a83a4c;
@@ -85,14 +85,17 @@ body {
 }
 
 /* The wrap is what board.js measures: it owns all height left after the
-   status line, so the fitted board centers exactly in the free space. */
+   status line, so the fitted board centers exactly in the free space.
+   Centering is done by auto margins on .board (not by justify/align-content):
+   when a min-clamp board overflows the wrap (narrow fallback), auto margins
+   drop to 0 and the board stays reachable by scrolling instead of being
+   clipped unscrollably at the left/top edge. */
 .board-wrap {
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-start;
 }
 
 /* --- panel --- */
@@ -311,6 +314,7 @@ body {
   display: grid;
   user-select: none;
   touch-action: none;
+  margin: auto; /* centers when it fits; start-aligned (scrollable) when not */
   padding: 10px;
   background: #fdfcf8;
   border: 3px solid var(--frame);
@@ -361,6 +365,9 @@ body {
 .obj {
   position: relative;
   z-index: 1;
+  /* Glyph fallbacks (❓ for unknown types) size from the same scale as the
+     SVG children; harmless for the inline SVGs, which are sized explicitly. */
+  font-size: calc(var(--cell) * 0.58);
   line-height: 1;
   color: var(--obj);
   pointer-events: none;
@@ -372,6 +379,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  font-size: calc(var(--cell) * 0.85);
   z-index: 1;
 }
 
@@ -380,6 +388,8 @@ body {
 .obj--full { opacity: 0.92; }
 
 /* Full objects visually cover the whole cell. */
+.cell--full .obj { font-size: calc(var(--cell) * 0.74); }
+
 .cell--full .obj svg { width: calc(var(--cell) * 0.74); height: calc(var(--cell) * 0.74); }
 
 .cell--full {
@@ -391,6 +401,7 @@ body {
   position: absolute;
   right: 2px;
   bottom: 1px;
+  font-size: calc(var(--cell) * 0.34);
   opacity: 0.85;
 }
 

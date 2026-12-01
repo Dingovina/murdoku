@@ -374,8 +374,10 @@ def generate(seed: int, difficulty: str) -> GenerationResult
   clamped to 40–96 px — by setting the `--cell` custom property on the board
   container. The window does not scroll during play; the side panel is a fixed
   ~384px column that scrolls internally (narrow screens <960px stack and scroll
-  normally). `Board.destroy()` disconnects the observer (called by main.js before
-  building a new board).
+  normally; windows <540px tall also fall back to page scroll). The board centers
+  in its wrap via auto margins, so a min-clamp board that overflows a narrow wrap
+  stays scrollable instead of being clipped. `Board.destroy()` disconnects the
+  observer (called by main.js before building a new board).
 - Drag & drop via Pointer Events (works for mouse/touch): palette chips are sources;
   drop ignored (no effects) on: occupied cell, full-object cell, void. Click a placed
   portrait → back to palette. Click an empty cell → red «✕» (никого нет), click again
