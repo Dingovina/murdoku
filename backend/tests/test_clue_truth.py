@@ -5,15 +5,17 @@ test_clues on generated puzzles (kept clues AND mutated placements), plus
 unit coverage of the SPEC §3 rule checks and the alternative-win helpers.
 """
 
+from itertools import permutations
+
 from murdoku.clue_truth import (
     TruthContext,
     placement_satisfies,
     unique_killer,
 )
 from murdoku.generator import generate
-from murdoku.model import Puzzle
+from murdoku.model import ObjectInstance, Person, Puzzle, Room
 from murdoku.solver import solutions
-from test_clues import clue_is_true, scenario_puzzle
+from test_clues import clue_is_true, scenario_puzzle, scenario_rooms
 
 
 def _tuples(solution: dict) -> dict:
@@ -112,6 +114,135 @@ def test_unique_killer_requires_exactly_one_suspect_with_victim():
     # victim in room 1 with exactly suspect_1 -> suspect_1
     clean = {"suspect_1": (1, 1), "suspect_2": (2, 2), "victim": (0, 0)}
     assert unique_killer(puzzle, clean) == "suspect_1"
+
+
+def _only_units_puzzle():
+    """3x3: TWO sofa instances (rooms 2 and 3) plus an armchair in room 1 —
+    unit semantics for ``alone`` and the B5 ``only_*`` kinds."""
+    objects = (
+        ObjectInstance("obj_1", "sofa", frozenset({(0, 2)})),      # room 2
+        ObjectInstance("obj_2", "sofa", frozenset({(2, 0)})),      # room 3
+        ObjectInstance("obj_3", "armchair", frozenset({(0, 1)})),  # room 1
+    )
+    puzzle = Puzzle(3, 3, scenario_rooms(), objects,
+                    (Person("suspect_1", "Пётр", 101, "m"),
+                     Person("suspect_2", "Анна", 102, "f"),
+                     Person("victim", "Борис", 103, "m")), ())
+    puzzle.validate()
+    return puzzle
+
+
+def test_alone_and_only_kind_semantics():
+    """Unit semantics of the B4-negation and B5 kinds (clue truth only —
+    the placements below need not satisfy the §3 murder rule)."""
+    puzzle = _only_units_puzzle()
+    ctx = TruthContext(puzzle)
+
+    def holds(clue, placement):
+        return ctx.clue_holds(clue, placement)
+
+    # both sofas occupied by two different people: the sofa type has no
+    # lone on/room bearer, and standing ON it is never «рядом»
+    both = {"suspect_1": (2, 0), "suspect_2": (1, 1), "victim": (0, 2)}
+    assert not holds({"kind": "only_on", "person": "suspect_1",
+                      "object_type": "sofa"}, both)
+    assert not holds({"kind": "only_room_has_object", "person": "suspect_1",
+                      "object_type": "sofa"}, both)
+    assert not holds({"kind": "only_adjacent", "person": "suspect_1",
+                      "object_type": "sofa"}, both)
+    # premise false: room 1 holds no sofa
+    assert not holds({"kind": "only_room_has_object", "person": "suspect_2",
+                      "object_type": "sofa"}, both)
+    # s1 in room 3 with nobody else there; s2 alone in room 1
+    assert holds({"kind": "alone", "person": "suspect_1"}, both)
+    assert holds({"kind": "alone", "person": "suspect_2"}, both)
+    assert not holds({"kind": "not_alone", "person": "suspect_1"}, both)
+
+    # the victim stands ON the other sofa — never «рядом» (own-cell rule) —
+    # so s2 at (2,1) is the lone adjacent bearer; rooms 2 and 3 both hold a
+    # sofa, so no lone room holder exists
+    near = {"suspect_1": (1, 0), "suspect_2": (2, 1), "victim": (0, 2)}
+    assert holds({"kind": "only_adjacent", "person": "suspect_2",
+                  "object_type": "sofa"}, near)
+    assert not holds({"kind": "only_adjacent", "person": "victim",
+                      "object_type": "sofa"}, near)
+    assert not holds({"kind": "only_room_has_object", "person": "suspect_2",
+                      "object_type": "sofa"}, near)
+    assert holds({"kind": "alone", "person": "suspect_1"}, near)
+
+    # same-room sharing: the victim in s1's room kills the room-level
+    # uniqueness ("other person's room" is the same room) and, being
+    # adjacent to the same armchair, the adjacent uniqueness too
+    same = {"suspect_1": (1, 1), "suspect_2": (2, 2), "victim": (0, 0)}
+    assert not holds({"kind": "only_room_has_object", "person": "suspect_1",
+                      "object_type": "armchair"}, same)
+    assert not holds({"kind": "only_adjacent", "person": "suspect_1",
+                      "object_type": "armchair"}, same)
+    assert not holds({"kind": "alone", "person": "suspect_1"}, same)
+    assert holds({"kind": "alone", "person": "suspect_2"}, same)
+
+    # lone on-bearers on the scenario puzzle (single armchair/sofa/bed)
+    solution = {"suspect_1": (1, 1), "suspect_2": (2, 2), "victim": (0, 0)}
+    sctx = TruthContext(scenario_puzzle())
+    assert sctx.clue_holds({"kind": "only_on", "person": "suspect_1",
+                            "object_type": "armchair"}, solution)
+    assert sctx.clue_holds({"kind": "only_on", "person": "suspect_2",
+                            "object_type": "sofa"}, solution)
+    # the evaluator counts any person — the victim can be a (never emitted)
+    # lone bearer too
+    assert sctx.clue_holds({"kind": "only_on", "person": "victim",
+                            "object_type": "bed"}, solution)
+    assert sctx.clue_holds({"kind": "only_adjacent", "person": "suspect_1",
+                            "object_type": "bed"}, solution)
+    assert sctx.clue_holds({"kind": "only_room_has_object",
+                            "person": "suspect_2",
+                            "object_type": "sofa"}, solution)
+    assert not sctx.clue_holds({"kind": "alone", "person": "suspect_1"},
+                               solution)
+    assert sctx.clue_holds({"kind": "alone", "person": "suspect_2"}, solution)
+
+    # a person on a void cell has no room -> alone is false (mirrors
+    # not_alone's ``room is None`` verdict)
+    void_rooms = (
+        Room(1, frozenset({(0, 0), (0, 1), (1, 0)})),
+        Room(2, frozenset({(0, 2), (1, 2), (2, 2)})),
+        Room(3, frozenset({(2, 0), (2, 1)})),
+    )
+    void_puzzle = Puzzle(3, 3, void_rooms, (), puzzle.people, ())
+    void_ctx = TruthContext(void_puzzle)
+    assert not void_ctx.clue_holds(
+        {"kind": "alone", "person": "suspect_1"},
+        {"suspect_1": (1, 1), "suspect_2": (0, 0), "victim": (2, 2)})
+
+
+def test_only_and_alone_agree_with_independent_evaluator():
+    """The canonical evaluator and the independent test evaluator agree on
+    every distinct-rows/cols placement of the units puzzle (exhaustive)."""
+    puzzle = _only_units_puzzle()
+    ctx = TruthContext(puzzle)
+    clue_set = (
+        {"kind": "alone", "person": "suspect_1"},
+        {"kind": "alone", "person": "suspect_2"},
+        {"kind": "not_alone", "person": "suspect_2"},
+        {"kind": "only_on", "person": "suspect_1", "object_type": "sofa"},
+        {"kind": "only_on", "person": "suspect_2", "object_type": "armchair"},
+        {"kind": "only_adjacent", "person": "suspect_1",
+         "object_type": "armchair"},
+        {"kind": "only_adjacent", "person": "suspect_2",
+         "object_type": "sofa"},
+        {"kind": "only_room_has_object", "person": "suspect_1",
+         "object_type": "armchair"},
+        {"kind": "only_room_has_object", "person": "suspect_2",
+         "object_type": "sofa"},
+    )
+    cells = sorted(puzzle.allowed_cells())
+    pids = puzzle.people_ids()
+    for combo in permutations(cells, len(pids)):
+        placement = dict(zip(pids, combo))
+        for clue in clue_set:
+            got = ctx.clue_holds(clue, placement)
+            want = clue_is_true(puzzle, placement, clue)
+            assert got == want, (clue, placement)
 
 
 def test_from_dict_roundtrip_matches_evaluation():

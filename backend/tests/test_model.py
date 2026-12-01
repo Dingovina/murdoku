@@ -55,6 +55,12 @@ def make_clues():
          "object_type": "bed"},
         {"kind": "adjacent_gender", "person": "suspect_1", "gender": "f"},
         {"kind": "not_alone", "person": "suspect_2"},
+        {"kind": "alone", "person": "suspect_1"},
+        {"kind": "only_on", "person": "suspect_1", "object_type": "carpet"},
+        {"kind": "only_adjacent", "person": "suspect_2",
+         "object_type": "table"},
+        {"kind": "only_room_has_object", "person": "suspect_2",
+         "object_type": "bed"},
         {"kind": "south", "person": "suspect_1", "person2": "suspect_2"},
         {"kind": "north", "person": "suspect_2", "person2": "suspect_1"},
         {"kind": "east", "person": "suspect_1", "person2": "suspect_2"},
@@ -455,6 +461,32 @@ class TestValidateClues:
                                  "person": "suspect_1", "gender": "f",
                                  "object_type": "bed"},)
         assert_invalid(dataclasses.replace(make_puzzle(), clues=clues))
+
+    def test_alone_fields(self):
+        # {person} only: any known person id (legacy ones included)
+        clues = make_clues() + ({"kind": "alone", "person": "suspect_2"},)
+        dataclasses.replace(make_puzzle(), clues=clues).validate()
+        clues = make_clues() + ({"kind": "alone", "person": "victim"},)
+        dataclasses.replace(make_puzzle(), clues=clues).validate()
+        clues = make_clues() + ({"kind": "alone", "person": "suspect_99"},)
+        assert_invalid(dataclasses.replace(make_puzzle(), clues=clues))
+        clues = make_clues() + ({"kind": "alone", "person": "suspect_1",
+                                 "object_type": "bed"},)
+        assert_invalid(dataclasses.replace(make_puzzle(), clues=clues),
+                       "unexpected")
+
+    def test_only_kinds_object_type_validated(self):
+        for kind in ("only_on", "only_adjacent", "only_room_has_object"):
+            clues = make_clues() + ({"kind": kind, "person": "suspect_1",
+                                     "object_type": "carpet"},)
+            dataclasses.replace(make_puzzle(), clues=clues).validate()
+            clues = make_clues() + ({"kind": kind, "person": "suspect_1",
+                                     "object_type": "bathtub"},)
+            assert_invalid(dataclasses.replace(make_puzzle(), clues=clues),
+                           "object_type")
+            clues = make_clues() + ({"kind": kind, "person": "suspect_1"},)
+            assert_invalid(dataclasses.replace(make_puzzle(), clues=clues),
+                           "missing")
 
     def test_unknown_object_type(self):
         clues = make_clues() + ({"kind": "on", "person": "suspect_1",

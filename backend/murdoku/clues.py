@@ -10,6 +10,12 @@ solution, restricted to the SPEC §6 step-5 domains:
   and the clue never names it by id);
 - B4 (not_alone): each suspect whose room holds at least one other person
   (redundant with B3 over the full set — never shifts the uniqueness gate);
+- B4 negation (alone): each suspect ALONE in their room (no other person
+  there — implies the person is neither in the murder room nor the killer);
+- B5 (only_on / only_adjacent / only_room_has_object): each suspect × each
+  object type present on the field where the suspect is the ONLY bearer of
+  the base predicate («on O» / «adjacent to O» / «room holds O») among all
+  people, the victim included;
 - C1: all ordered suspect pairs (south/north, east/west — only the true
   direction is listed, and none if the coordinate is equal);
 - C2/C3: all unordered suspect pairs (same/different room);
@@ -52,6 +58,7 @@ KIND_ORDER: tuple[str, ...] = (
     "on", "not_on", "adjacent", "not_adjacent",
     "room_has_object", "room_not_has_object",
     "adjacent_gender", "not_alone",
+    "alone", "only_on", "only_adjacent", "only_room_has_object",
     "south", "north", "east", "west",
     "same_room", "not_same_room",
     "room_count", "no_empty_rooms",
@@ -160,6 +167,46 @@ def enumerate_true_clues(puzzle: Puzzle,
         if any(q != pid and puzzle.room_of(solution[q]) is room
                for q in puzzle.people_ids()):
             clues.append({"kind": "not_alone", "person": pid})
+
+    # alone: the negation of B4 — the person's room holds NO other person
+    # (the victim counts).  Stronger than every C3 incident to the person
+    # and implies they are neither in the murder room nor the killer.
+    for pid in suspects:
+        room = puzzle.room_of(solution[pid])
+        if room is None:
+            continue
+        if all(q == pid or puzzle.room_of(solution[q]) is not room
+               for q in puzzle.people_ids()):
+            clues.append({"kind": "alone", "person": pid})
+
+    # B5 only_*: per present object type, the people whose own cell satisfies
+    # each base predicate — a kind is emitted exactly when ONE suspect is
+    # its lone bearer (every other person, the victim included, fails it).
+    for otype in types_present:
+        on_people: list[str] = []
+        near_people: list[str] = []
+        inroom_people: list[str] = []
+        for q in puzzle.people_ids():
+            qcell = solution[q]
+            qroom = puzzle.room_of(qcell)
+            qtype = ctx.type_at.get(qcell)
+            if qtype == otype:
+                on_people.append(q)
+            if qtype != otype and otype in ctx.near_types(qcell):
+                near_people.append(q)
+            if qroom is not None \
+                    and otype in ctx.room_types.get(qroom.id, ()):
+                inroom_people.append(q)
+        for pid in suspects:
+            if on_people == [pid]:
+                clues.append({"kind": "only_on", "person": pid,
+                              "object_type": otype})
+            if near_people == [pid]:
+                clues.append({"kind": "only_adjacent", "person": pid,
+                              "object_type": otype})
+            if inroom_people == [pid]:
+                clues.append({"kind": "only_room_has_object", "person": pid,
+                              "object_type": otype})
 
     # C1: ordered pairs; emit only the true direction (rows/cols of a valid
     # solution are pairwise distinct, but equality-safe all the same).

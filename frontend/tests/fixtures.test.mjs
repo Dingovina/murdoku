@@ -17,7 +17,8 @@ const FIXTURES = ['easy_seed_1.json', 'medium_seed_1.json'];
 const KNOWN_KINDS = new Set([
   'on', 'not_on', 'adjacent', 'not_adjacent',
   'room_has_object', 'room_not_has_object',
-  'adjacent_gender', 'not_alone',
+  'adjacent_gender', 'not_alone', 'alone',
+  'only_on', 'only_adjacent', 'only_room_has_object',
   'south', 'north', 'east', 'west',
   'same_room', 'not_same_room', 'room_count', 'no_empty_rooms',
 ]);
@@ -153,6 +154,10 @@ test('all clue kinds of the SPEC catalog render on real fixture data', () => {
     { kind: 'room_not_has_object', person: s1, object_type: objType },
     { kind: 'adjacent_gender', person: s1, gender: 'f' },
     { kind: 'not_alone', person: s1 },
+    { kind: 'alone', person: s1 },
+    { kind: 'only_on', person: s1, object_type: objType },
+    { kind: 'only_adjacent', person: s1, object_type: objType },
+    { kind: 'only_room_has_object', person: s1, object_type: objType },
     { kind: 'south', person: s1, person2: s2 },
     { kind: 'north', person: s1, person2: s2 },
     { kind: 'east', person: s1, person2: s2 },
