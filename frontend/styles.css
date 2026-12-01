@@ -1,48 +1,309 @@
-/* Murdoku frontend styles. */
+/* Murdoku frontend styles. Full-viewport 16:9 layout; the board scales to the
+   space it gets via the --cell custom property (set by js/board.js). */
 
 :root {
-  --cell: 64px;
-  --wall: 3px solid #2b2b34;
-  --line: 1px solid rgba(43, 43, 52, 0.18);
-  --accent: #b3384a;
-  --panel-bg: #f7f6f2;
+  --cell: 64px; /* fallback; board.js fits the real value to the area */
+  --wall: 3px solid var(--frame);
+  --line: 1px solid var(--line-color);
+  --ink: #26262e;
+  --ink-soft: #565660;
+  --ink-faint: #8b8b95;
+  --frame: #3f3f4a;
+  --line-color: rgba(38, 38, 46, 0.16);
+  --accent: #a83a4c;
+  --accent-strong: #8e2f40;
+  --ok: #2e7d46;
+  --obj: #45454e;
+  --paper: #f4f2ec;
+  --panel-bg: #faf9f4;
+  --card: #ffffff;
 }
 
 * { box-sizing: border-box; }
 
+html, body { height: 100%; }
+
 body {
   margin: 0;
-  font-family: "Segoe UI", system-ui, sans-serif;
-  color: #23232b;
-  background: #efece4;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 16px;
+  color: var(--ink);
+  background:
+    radial-gradient(1200px 600px at 20% -10%, rgba(255, 255, 255, 0.65), transparent 60%),
+    var(--paper);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden; /* normal play never scrolls; the panel scrolls inside */
 }
+
+/* --- header --- */
 
 .header {
+  flex: 0 0 auto;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 12px;
-  padding: 12px 20px;
+  padding: 10px 22px;
+  border-bottom: 1px solid rgba(38, 38, 46, 0.1);
 }
 
-.header h1 { margin: 0; font-size: 24px; }
+.header h1 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
 
 .header__hint {
+  margin-left: auto;
   font-size: 13px;
   color: #8a6d1f;
   background: #f7e9b8;
-  border-radius: 10px;
-  padding: 2px 10px;
+  border-radius: 999px;
+  padding: 3px 12px;
 }
+
+/* --- layout: board takes the rest, panel is a fixed column --- */
 
 .layout {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
-  gap: 24px;
-  padding: 0 20px 24px;
-  align-items: flex-start;
-  flex-wrap: wrap;
+  gap: 20px;
+  padding: 14px 22px 18px;
 }
 
-.board-area { flex: 0 0 auto; }
+.board-area {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+}
+
+/* The wrap is what board.js measures: it owns all height left after the
+   status line, so the fitted board centers exactly in the free space. */
+.board-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* --- panel --- */
+
+.panel {
+  flex: 0 0 384px;
+  width: 384px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(38, 38, 46, 0.25) transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background: var(--panel-bg);
+  border: 1px solid rgba(38, 38, 46, 0.14);
+  border-radius: 14px;
+  padding: 18px 18px 20px;
+  box-shadow: 0 2px 10px rgba(38, 38, 46, 0.06);
+}
+
+.panel__section { display: flex; flex-direction: column; gap: 8px; }
+
+.panel__section + .panel__section {
+  border-top: 1px dashed rgba(38, 38, 46, 0.14);
+  padding-top: 16px;
+}
+
+.panel__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+
+.panel__label { font-size: 14px; color: var(--ink-soft); font-weight: 600; }
+
+.panel__note { margin: 0; font-size: 13px; color: var(--ink-faint); line-height: 1.4; }
+
+/* --- controls --- */
+
+.controls { display: flex; gap: 10px; align-items: center; }
+
+.controls .select, .controls .button { flex: 1 1 auto; }
+
+.select, .input {
+  font: inherit;
+  font-size: 15px;
+  padding: 8px 12px;
+  border: 1px solid rgba(38, 38, 46, 0.25);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink);
+}
+
+.select { cursor: pointer; }
+
+.input { flex: 1 1 auto; }
+
+.button {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 9px 16px;
+  border: 1px solid rgba(38, 38, 46, 0.25);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(38, 38, 46, 0.08);
+  transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.05s ease;
+}
+
+.button:hover:not(:disabled) { background: #f0ede3; }
+
+.button:active:not(:disabled) { transform: translateY(1px); box-shadow: none; }
+
+.button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.button--accent {
+  width: 100%;
+  font-size: 16px;
+  padding: 11px 16px;
+  background: var(--accent);
+  border-color: var(--accent-strong);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(168, 58, 76, 0.35);
+}
+
+.button--accent:hover:not(:disabled) { background: var(--accent-strong); }
+
+/* Muted actions: clear the board, give up and reveal the solution. */
+.button--secondary { color: var(--ink-soft); width: 100%; }
+
+#clear-board { align-self: stretch; }
+
+#show-solution { align-self: stretch; margin-top: 2px; }
+
+.button:focus-visible,
+.select:focus-visible,
+.input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* --- clue list: numbered markers --- */
+
+.clues {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: clue;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.clues li {
+  counter-increment: clue;
+  position: relative;
+  padding-left: 34px;
+}
+
+.clues li::before {
+  content: counter(clue);
+  position: absolute;
+  left: 0;
+  top: 1px;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  background: #ece9df;
+  border: 1px solid rgba(38, 38, 46, 0.15);
+}
+
+/* --- palette: suspects as cards --- */
+
+.palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.palette .chip {
+  position: static;
+  inset: auto;
+  padding: 8px 10px 7px;
+  border: 1px solid rgba(38, 38, 46, 0.16);
+  border-radius: 12px;
+  background: var(--card);
+  flex-direction: column;
+  cursor: grab;
+  touch-action: none;
+  box-shadow: 0 1px 2px rgba(38, 38, 46, 0.08);
+  transition: transform 0.12s ease, box-shadow 0.12s ease,
+    border-color 0.12s ease, opacity 0.2s ease;
+}
+
+.palette .chip:hover {
+  transform: translateY(-2px);
+  border-color: rgba(38, 38, 46, 0.3);
+  box-shadow: 0 4px 10px rgba(38, 38, 46, 0.14);
+}
+
+.palette .chip:active {
+  transform: translateY(0);
+  box-shadow: 0 1px 3px rgba(38, 38, 46, 0.12);
+}
+
+.palette .chip--placed { opacity: 0.25; cursor: default; box-shadow: none; }
+
+.palette .chip--placed:hover { transform: none; box-shadow: none; border-color: rgba(38, 38, 46, 0.16); }
+
+.palette .chip__circle { width: 46px; height: 46px; font-size: 18px; }
+
+.palette .chip__name { font-size: 12px; }
+
+/* --- status line --- */
+
+.status {
+  flex: 0 0 auto;
+  min-height: 20px;
+  margin: 0 4px 4px;
+  padding: 7px 18px;
+  max-width: min(92%, 760px);
+  font-size: 15px;
+  line-height: 1.35;
+  text-align: center;
+  color: var(--ink-soft);
+  background: var(--card);
+  border: 1px solid rgba(38, 38, 46, 0.14);
+  border-radius: 999px;
+  box-shadow: 0 1px 3px rgba(38, 38, 46, 0.08);
+}
+
+.status:empty { visibility: hidden; }
+
+.status--error {
+  color: var(--accent);
+  background: #fdf1f3;
+  border-color: rgba(168, 58, 76, 0.35);
+}
 
 /* --- board --- */
 
@@ -50,6 +311,13 @@ body {
   display: grid;
   user-select: none;
   touch-action: none;
+  padding: 10px;
+  background: #fdfcf8;
+  border: 3px solid var(--frame);
+  border-radius: 12px;
+  box-shadow:
+    0 14px 34px rgba(38, 38, 46, 0.16),
+    0 3px 8px rgba(38, 38, 46, 0.1);
 }
 
 .cell {
@@ -70,13 +338,16 @@ body {
 
 .room-badge {
   position: absolute;
-  top: 2px;
-  left: 4px;
-  font-size: 10px;
+  top: 3px;
+  left: 5px;
+  font-size: 11px;
   font-weight: 600;
   color: rgba(35, 35, 43, 0.8);
   line-height: 1;
   white-space: nowrap;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.55);
   /* white halo so the name stays readable when it overflows the corner
      cell onto neighbouring cells */
   text-shadow:
@@ -85,42 +356,47 @@ body {
   pointer-events: none;
 }
 
-/* --- objects --- */
+/* --- objects: inline SVG line icons (registry in js/board.js) --- */
 
 .obj {
   position: relative;
   z-index: 1;
-  font-size: calc(var(--cell) * 0.58);
   line-height: 1;
+  color: var(--obj);
   pointer-events: none;
 }
+
+.obj svg { display: block; width: calc(var(--cell) * 0.58); height: calc(var(--cell) * 0.58); }
 
 .obj--multi {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: calc(var(--cell) * 0.85);
   z-index: 1;
 }
+
+.obj--multi svg { width: calc(var(--cell) * 0.85); height: calc(var(--cell) * 0.85); }
 
 .obj--full { opacity: 0.92; }
 
 /* Full objects visually cover the whole cell. */
-.cell--full .obj { font-size: calc(var(--cell) * 0.74); }
+.cell--full .obj svg { width: calc(var(--cell) * 0.74); height: calc(var(--cell) * 0.74); }
 
 .cell--full {
   background-image: repeating-linear-gradient(
-    45deg, rgba(43, 43, 52, 0.06) 0 6px, transparent 6px 12px);
+    45deg, rgba(38, 38, 46, 0.05) 0 6px, transparent 6px 12px);
 }
 
 .cell--partial .obj {
   position: absolute;
   right: 2px;
   bottom: 1px;
-  font-size: calc(var(--cell) * 0.34);
+  opacity: 0.85;
 }
 
-/* --- people chips --- */
+.cell--partial .obj svg { width: calc(var(--cell) * 0.34); height: calc(var(--cell) * 0.34); }
+
+/* --- people chips on the board --- */
 
 .chip {
   position: absolute;
@@ -149,7 +425,12 @@ body {
   overflow: hidden; /* composite SVG portraits clip to the circle */
 }
 
-.chip--victim .chip__circle { border-color: #cfcfcf; }
+.chip--victim .chip__circle {
+  border-color: #cfcfcf;
+  box-shadow:
+    0 0 0 2px rgba(38, 38, 46, 0.35),
+    0 1px 3px rgba(0, 0, 0, 0.35);
+}
 
 .chip--misplaced .chip__circle {
   outline: 3px solid var(--accent);
@@ -157,12 +438,13 @@ body {
 }
 
 .chip__name {
-  font-size: 10px;
-  background: rgba(255, 255, 255, 0.85);
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.9);
   border-radius: 6px;
-  padding: 0 4px;
-  line-height: 1.4;
+  padding: 1px 5px;
+  line-height: 1.35;
   white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(38, 38, 46, 0.15);
 }
 
 .cell .mark {
@@ -174,7 +456,8 @@ body {
   justify-content: center;
   font-size: calc(var(--cell) * 0.6);
   font-weight: 700;
-  color: rgba(179, 56, 74, 0.85);
+  color: rgba(168, 58, 76, 0.85);
+  text-shadow: 0 0 3px rgba(255, 255, 255, 0.8);
   pointer-events: none;
 }
 
@@ -184,112 +467,17 @@ body {
   z-index: 100;
   transform: translate(-50%, -50%);
   pointer-events: none;
-  opacity: 0.9;
+  opacity: 0.92;
+  background: var(--card);
+  border: 1px solid rgba(38, 38, 46, 0.2);
+  border-radius: 12px;
+  padding: 5px 7px;
+  box-shadow: 0 10px 24px rgba(20, 20, 26, 0.3);
 }
 
 .drag-ghost .chip__name { display: none; }
 
-/* --- right panel --- */
-
-.panel {
-  flex: 1 1 320px;
-  min-width: 300px;
-  max-width: 480px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  background: var(--panel-bg);
-  border: 1px solid rgba(43, 43, 52, 0.12);
-  border-radius: 12px;
-  padding: 14px 16px;
-}
-
-.panel__section { display: flex; flex-direction: column; gap: 6px; }
-
-.panel__title { margin: 0; font-size: 16px; }
-
-.panel__label { font-size: 14px; color: #55555f; }
-
-.panel__note { margin: 0; font-size: 12px; color: #77777f; }
-
-.controls { display: flex; gap: 8px; align-items: center; }
-
-.select, .input {
-  font: inherit;
-  padding: 6px 8px;
-  border: 1px solid rgba(43, 43, 52, 0.3);
-  border-radius: 8px;
-  background: #fff;
-}
-
-.input { flex: 1 1 auto; }
-
-.button {
-  font: inherit;
-  padding: 6px 14px;
-  border: 1px solid rgba(43, 43, 52, 0.3);
-  border-radius: 8px;
-  background: #fff;
-  cursor: pointer;
-}
-
-.button:hover:not(:disabled) { background: #f0ede4; }
-
-.button:disabled { opacity: 0.45; cursor: not-allowed; }
-
-.button--accent {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
-
-.button--accent:hover:not(:disabled) { background: #992f3f; }
-
-/* Muted actions: clear the board, give up and reveal the solution. */
-.button--secondary { color: #55555f; }
-
-#clear-board { align-self: flex-start; }
-
-#show-solution { align-self: flex-start; margin-top: 4px; }
-
-.clues {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 14px;
-}
-
-.palette {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.palette .chip {
-  position: static;
-  inset: auto;
-  padding: 4px;
-  border: 1px solid rgba(43, 43, 52, 0.18);
-  border-radius: 10px;
-  background: #fff;
-  flex-direction: column;
-  touch-action: none;
-}
-
-.palette .chip--placed { opacity: 0.25; cursor: default; }
-
-.palette .chip__name { font-size: 11px; }
-
-.status {
-  min-height: 20px;
-  margin: 10px 2px 0;
-  font-size: 14px;
-  color: #55555f;
-}
-
-.status--error { color: var(--accent); }
+.drag-ghost .chip__circle { width: 48px; height: 48px; font-size: 19px; }
 
 /* --- win overlay --- */
 
@@ -300,23 +488,64 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(20, 20, 26, 0.55);
+  background: rgba(24, 22, 30, 0.55);
+  backdrop-filter: blur(3px);
 }
 .overlay[hidden] {
   display: none;
 }
 
 .overlay__card {
-  background: #fff;
-  border-radius: 14px;
-  padding: 28px 36px;
+  background: var(--card);
+  border-radius: 18px;
+  border-top: 6px solid var(--ok);
+  padding: 34px 44px 30px;
   text-align: center;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+  gap: 14px;
+  max-width: min(90vw, 480px);
+  box-shadow: 0 24px 60px rgba(20, 20, 26, 0.4);
+  animation: overlay-pop 0.22s ease-out;
 }
 
-.overlay__title { margin: 0; font-size: 26px; color: #2f7d46; }
+@keyframes overlay-pop {
+  from { transform: scale(0.92); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
 
-.overlay__text { margin: 0; font-size: 16px; }
+.overlay__title {
+  margin: 0;
+  font-size: 30px;
+  color: var(--ok);
+  letter-spacing: 0.3px;
+}
+
+.overlay__text { margin: 0; font-size: 17px; }
+
+.overlay .button { align-self: center; min-width: 180px; }
+
+/* --- narrow fallback: stack, allow page scroll again --- */
+
+@media (max-width: 960px) {
+  body { overflow: auto; }
+  .layout {
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 12px 20px;
+  }
+  .board-area { flex: 0 0 auto; width: 100%; }
+  .board-wrap { flex: 0 0 auto; }
+  .panel { flex: 0 0 auto; width: 100%; max-width: 560px; overflow: visible; }
+}
+
+/* Very short windows: let the page scroll instead of clipping the board. */
+@media (max-height: 540px) {
+  body { overflow: auto; }
+  .board-wrap { flex: 0 0 auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}

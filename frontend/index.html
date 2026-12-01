@@ -3,7 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f2ec">
+  <meta name="color-scheme" content="light">
   <title>Мурдоку — детективный пазл</title>
+  <link rel="icon" type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='10.5' cy='10.5' r='6' fill='%23f4f2ec' stroke='%23a83a4c' stroke-width='2.4'/%3E%3Cpath d='M15.2 15.2l5.3 5.3' stroke='%2326262e' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='10.5' cy='10.5' r='2.2' fill='%23a83a4c'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -13,8 +17,10 @@
   </header>
 
   <main class="layout">
-    <section class="board-area">
-      <div id="board" class="board" aria-label="Поле пазла"></div>
+    <section class="board-area" id="board-area">
+      <div class="board-wrap" id="board-wrap">
+        <div id="board" class="board" aria-label="Поле пазла"></div>
+      </div>
       <p id="status" class="status" role="status"></p>
     </section>
 

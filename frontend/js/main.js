@@ -96,12 +96,17 @@ function setControlsEnabled(enabled) {
 function renderBoard() {
   const container = $('board');
   if (!container) return;
+  if (state.board) state.board.destroy(); // stop the previous resize observer
   state.board = new Board(container, state.puzzle, {
     onDrop: tryPlace,
     onPlacedClick: returnToPalette,
     onCellClick: toggleMark,
     canDrag: (personId) => canInteract() && !state.placements.has(personId),
   });
+  // Scale the board to the available space (full-viewport layout); the
+  // observer keeps refitting while the window/area resizes.
+  const area = $('board-wrap');
+  if (area) state.board.observeArea(area);
 }
 
 function renderClues() {

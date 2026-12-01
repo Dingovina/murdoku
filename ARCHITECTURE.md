@@ -359,10 +359,23 @@ def generate(seed: int, difficulty: str) -> GenerationResult
   be DOM-free and covered by `node --test` tests in `frontend/tests/`.
 - Board: CSS grid `W×H`; voids not rendered; room = pastel tint `hsl(id*47 % 360, 45%, 88%)`;
   walls = thick borders between cells of different rooms / at borders / around voids;
-  room number badge in the corner cell; objects = emoji icons (table 🍿→🍽️, tv 📺,
-  wardrobe 🚪, fridge ❄️, bed 🛏️, carpet 🟫, armchair 🪑, sofa 🛋️ — agent may adjust);
+  room badge (name, or number for legacy puzzles) in the corner cell; objects =
+  inline SVG line icons from the `OBJECT_ICONS` registry in `js/board.js`
+  (table, tv, wardrobe, fridge, bed, carpet, armchair, sofa; 24x24 viewBox,
+  `stroke="currentColor"` so CSS controls color, size scales with `--cell`;
+  unknown type falls back to «❓» — `objectIcon(type)` is the lookup helper);
   mergeable neighbors (table/carpet, same room) render as one bigger icon over their
-  union; full objects cover the cell (no drop); bed icon on both cells.
+  union (one icon per rectangle of the union decomposition); full objects cover the
+  cell (no drop); bed icon spans both cells.
+- Dynamic cell sizing (full-viewport 16:9 layout): `Board.observeArea(areaEl)` fits
+  once and then refits via a `ResizeObserver` on the board wrap; `fitToArea` measures
+  the wrap (`getBoundingClientRect` + computed padding) minus the board's own
+  padding/border frame and applies `computeCellSize(availW, availH, W, H)` —
+  clamped to 40–96 px — by setting the `--cell` custom property on the board
+  container. The window does not scroll during play; the side panel is a fixed
+  ~384px column that scrolls internally (narrow screens <960px stack and scroll
+  normally). `Board.destroy()` disconnects the observer (called by main.js before
+  building a new board).
 - Drag & drop via Pointer Events (works for mouse/touch): palette chips are sources;
   drop ignored (no effects) on: occupied cell, full-object cell, void. Click a placed
   portrait → back to palette. Click an empty cell → red «✕» (никого нет), click again

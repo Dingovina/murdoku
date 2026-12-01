@@ -75,7 +75,7 @@ globalThis.document = {
   getElementById: () => null,
 };
 
-const { Board } = await import('../js/board.js');
+const { Board, objectIcon, computeCellSize } = await import('../js/board.js');
 const { fetchPuzzle, SAMPLE_SOLUTION } = await import('../js/mock.js');
 const { puzzle } = await fetchPuzzle('medium');
 
@@ -370,6 +370,51 @@ test('canDrag=false blocks the drag at pointerdown', () => {
   chip.fire('pointerup', { ...base, clientX: 30, clientY: 30 });
   assert.equal(drops, 0, 'drag never started');
   assert.equal(document.body._children.length, 0, 'no ghost created');
+});
+
+// --- SVG icon registry & dynamic cell sizing ---
+
+test('objectIcon: every known type maps to inline SVG; unknown type -> null', () => {
+  const types = ['table', 'tv', 'wardrobe', 'fridge', 'bed', 'carpet', 'armchair', 'sofa'];
+  for (const type of types) {
+    const markup = objectIcon(type);
+    assert.equal(typeof markup, 'string');
+    assert.ok(markup.startsWith('<svg'), `${type} is an <svg> element`);
+    assert.ok(markup.includes('viewBox="0 0 24 24"'), `${type} uses the 24x24 viewBox`);
+    assert.ok(markup.includes('stroke="currentColor"'), `${type} color comes from CSS`);
+    assert.ok(/^[\x20-\x7E]*$/.test(markup), `${type} markup is ASCII-only (no emoji)`);
+  }
+  assert.equal(objectIcon('bathtub'), null, 'unknown type has no icon');
+});
+
+test('computeCellSize: fits the tighter axis and clamps to [40, 96]', () => {
+  assert.equal(computeCellSize(900, 900, 9, 9), 96, 'huge area clamps at the max');
+  assert.equal(computeCellSize(360, 2000, 9, 9), 40, 'narrow area clamps at the min');
+  assert.equal(computeCellSize(648, 2000, 9, 9), 72, 'width drives the fit');
+  assert.equal(computeCellSize(2000, 630, 9, 9), 70, 'height drives the fit');
+  assert.equal(computeCellSize(2000, 500, 5, 4), 96, 'few cells scale up to the max');
+  assert.equal(computeCellSize(0, 900, 9, 9), null, 'unmeasurable area -> null');
+  assert.equal(computeCellSize(900, 900, 0, 9), null, 'degenerate puzzle -> null');
+});
+
+test('board sizing: setCellSize writes --cell; fitToArea no-ops without a measurable area', () => {
+  const board = makeBoard();
+  assert.equal(board.setCellSize(72), 72);
+  assert.equal(board.container.style['--cell'], '72px');
+  assert.equal(board.fitToArea(new FakeEl('div')), null, 'stub area is not measurable');
+  assert.equal(board.fitToArea(null), null);
+});
+
+test('unknown object type falls back to the ❓ glyph and stays droppable', () => {
+  const puzzle = JSON.parse(JSON.stringify(L_PUZZLE));
+  puzzle.objects = [{ id: 'obj_x', type: 'fountain', cells: [{ r: 2, c: 2 }] }];
+  const board = new Board(new FakeEl('div'), puzzle);
+  const host = board.cellEl(2, 2);
+  const obj = host._children.find((el) => el.classList.contains('obj'));
+  assert.ok(obj, 'icon element rendered');
+  assert.equal(obj.textContent, '❓');
+  assert.ok(!host.classList.contains('cell--full'), 'unknown type is not a full object');
+  assert.equal(board.canDropAt(2, 2), true, 'cell stays droppable');
 });
 
 // --- main.js interaction guards (busy / solved) ---

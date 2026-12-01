@@ -3,18 +3,67 @@
 
 import { portraitOf, portraitSvg } from './portraits.js';
 
-// Object type registry: emoji icons and mergeability (SPEC §2).
+// Object type registry: inline SVG line icons and mergeability (SPEC §2).
+// Every icon is a minimal stroke silhouette on a 24x24 viewBox, painted with
+// stroke="currentColor" so CSS controls the color; size is driven by --cell.
+const SVG_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"'
+  + ' stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"'
+  + ' aria-hidden="true">';
+const svg = (body) => SVG_OPEN + body + '</svg>';
+
 const OBJECT_ICONS = {
-  table: '🍽️',
-  tv: '📺',
-  wardrobe: '🚪',
-  fridge: '❄️',
-  bed: '🛏️',
-  carpet: '🟫',
-  armchair: '🪑',
-  sofa: '🛋️',
+  table: svg(
+    '<rect x="4" y="8.5" width="16" height="3.5" rx="1.2"/>'
+    + '<path d="M6.5 12v7M17.5 12v7"/>'),
+  tv: svg(
+    '<rect x="3.5" y="5" width="17" height="11.5" rx="1.6"/>'
+    + '<path d="M12 16.5v3M8.5 19.5h7"/>'),
+  wardrobe: svg(
+    '<rect x="5.5" y="4" width="13" height="16" rx="1.2"/>'
+    + '<path d="M12 4v16M9.8 11v2.5M14.2 11v2.5"/>'),
+  fridge: svg(
+    '<rect x="6" y="3.5" width="12" height="17" rx="1.6"/>'
+    + '<path d="M6 9.5h12M14.6 6.2v1.8M14.6 12.2v2.6"/>'),
+  bed: svg(
+    '<path d="M4.5 5.5V17"/>'
+    + '<path d="M4.5 12.5h13.5a1.5 1.5 0 0 1 1.5 1.5v3"/>'
+    + '<path d="M7.5 9.5h3"/>'),
+  carpet: svg(
+    '<rect x="4.5" y="5.5" width="15" height="13" rx="1.5"/>'
+    + '<path d="M7.5 8.5h9M7.5 12h9M7.5 15.5h9"/>'),
+  armchair: svg(
+    '<path d="M7 12V7a1.5 1.5 0 0 1 1.5-1.5h7A1.5 1.5 0 0 1 17 7v5"/>'
+    + '<path d="M5.5 17.5v-4.6a1.8 1.8 0 0 1 3.6 0v1.6h5.8v-1.6a1.8 1.8 0 0 1 3.6 0v4.6z"/>'
+    + '<path d="M6.5 17.5v2M17.5 17.5v2"/>'),
+  sofa: svg(
+    '<path d="M5.5 12V8.5A1.5 1.5 0 0 1 7 7h10a1.5 1.5 0 0 1 1.5 1.5V12"/>'
+    + '<path d="M3.5 17v-3.6a1.9 1.9 0 0 1 3.8 0v1.1h9.4v-1.1a1.9 1.9 0 0 1 3.8 0V17z"/>'
+    + '<path d="M4.5 17v2.5M19.5 17v2.5M12 14.5v-1.6"/>'),
 };
 const MERGEABLE = new Set(['table', 'carpet']);
+
+/** Inline SVG markup for an object type, or null for unknown types. */
+export function objectIcon(type) {
+  return Object.prototype.hasOwnProperty.call(OBJECT_ICONS, type)
+    ? OBJECT_ICONS[type]
+    : null;
+}
+
+// Dynamic cell sizing: the board scales to the space it gets (full-viewport
+// 16:9 layout), clamped so cells stay usable.
+export const CELL_MIN = 40;
+export const CELL_MAX = 96;
+
+/**
+ * Largest cell size that fits availW x availH with cols x rows cells.
+ * @returns {number|null} px (integer), clamped to [min, max]; null when the
+ *   area is not measurable yet (no layout, stub DOM, zero size).
+ */
+export function computeCellSize(availW, availH, cols, rows, min = CELL_MIN, max = CELL_MAX) {
+  if (!(availW > 0) || !(availH > 0) || !(cols > 0) || !(rows > 0)) return null;
+  const fit = Math.floor(Math.min(availW / cols, availH / rows));
+  return Math.max(min, Math.min(max, fit));
+}
 
 export class Board {
   /**
@@ -32,8 +81,69 @@ export class Board {
     this.chipByPerson = new Map(); // person_id -> chip element
     this.chipCell = new Map(); // person_id -> {r, c} (occupied cells)
     this.ghost = null;
+    this._resizeObserver = null;
     this._computeDerived();
     this.render();
+  }
+
+  /** Set the `--cell` custom property (px) on the board container. */
+  setCellSize(px) {
+    const pxStr = `${px}px`;
+    if (typeof this.container.style.setProperty === 'function') {
+      this.container.style.setProperty('--cell', pxStr);
+    } else {
+      this.container.style['--cell'] = pxStr; // DOM stub in tests
+    }
+    return px;
+  }
+
+  /**
+   * Compute and apply the cell size for the given board area element
+   * (the wrap the grid lives in). Accounts for the area's padding and the
+   * board's own padding/border frame.
+   * @returns {number|null} applied cell size in px (null = not measurable)
+   */
+  fitToArea(areaEl) {
+    if (!areaEl || typeof areaEl.getBoundingClientRect !== 'function') return null;
+    const rect = areaEl.getBoundingClientRect();
+    const cs = typeof getComputedStyle === 'function' ? getComputedStyle(areaEl) : null;
+    const num = (v) => Number.isFinite(parseFloat(v)) ? parseFloat(v) : 0;
+    const bcs = this.container.getBoundingClientRect ? getComputedStyle(this.container) : null;
+    const extraX = bcs
+      ? num(bcs.paddingLeft) + num(bcs.paddingRight) + num(bcs.borderLeftWidth) + num(bcs.borderRightWidth)
+      : 0;
+    const extraY = bcs
+      ? num(bcs.paddingTop) + num(bcs.paddingBottom) + num(bcs.borderTopWidth) + num(bcs.borderBottomWidth)
+      : 0;
+    const availW = rect.width - (cs ? num(cs.paddingLeft) + num(cs.paddingRight) : 0) - extraX;
+    const availH = rect.height - (cs ? num(cs.paddingTop) + num(cs.paddingBottom) : 0) - extraY;
+    const size = computeCellSize(availW, availH, this.width, this.height);
+    if (size !== null) this.setCellSize(size);
+    return size;
+  }
+
+  /**
+   * Fit once, then keep refitting while the area resizes (window resizes
+   * propagate through the flex layout). Returns a disconnect function.
+   * @param {HTMLElement} areaEl the element whose size bounds the board
+   */
+  observeArea(areaEl) {
+    this._areaEl = areaEl;
+    this.fitToArea(areaEl);
+    if (typeof ResizeObserver === 'undefined') return () => {};
+    this._resizeObserver = new ResizeObserver(() => this.fitToArea(this._areaEl));
+    this._resizeObserver.observe(areaEl);
+    return () => this.destroy();
+  }
+
+  /** Stop resize observation and drop the drag ghost (board is discarded). */
+  destroy() {
+    if (this._resizeObserver) {
+      this._resizeObserver.disconnect();
+      this._resizeObserver = null;
+    }
+    this._areaEl = null;
+    this._hideGhost();
   }
 
   _computeDerived() {
@@ -218,11 +328,13 @@ export class Board {
     }
   }
 
-  /** One object icon element (class + glyph, no grid positioning). */
+  /** One object icon element (class + inline SVG, no grid positioning). */
   _buildIcon(group, multi, full) {
     const icon = document.createElement('span');
     icon.className = 'obj' + (multi ? ' obj--multi' : '') + (full ? ' obj--full' : '');
-    icon.textContent = OBJECT_ICONS[group[0].type] || '❓';
+    const markup = objectIcon(group[0].type);
+    if (markup) icon.innerHTML = markup;
+    else icon.textContent = '❓'; // unknown type: keep the old fallback glyph
     if (group.length > 1) icon.title = 'Объединённый объект';
     return icon;
   }
