@@ -146,12 +146,14 @@ Registry (ids are English; RU display forms are a frontend concern, see §5):
 
 Clue `kind` whitelist (exact strings):
 `on, not_on, adjacent, not_adjacent, room_has_object, room_not_has_object,
-adjacent_gender, not_alone, south, north, east, west, same_room, not_same_room,
+adjacent_gender, not_alone, alone, only_on, only_adjacent, only_room_has_object,
+south, north, east, west, same_room, not_same_room,
 room_count, no_empty_rooms`.
 
 Clue dict fields: `person`, `person2` (person ids), `object_type` (registry id),
 `gender` (`"m"`/`"f"`, only `adjacent_gender`), `room` (int room id), `count` (int),
-`op` (str). `not_alone` carries only `person`; `no_empty_rooms` has no extra fields.
+`op` (str). `not_alone` / `alone` carry only `person`; the `only_*` kinds carry
+`person` + `object_type`; `no_empty_rooms` has no extra fields.
 
 `adjacent_gender` semantics (SPEC §4 B3): the person's room holds ANOTHER person
 of the given gender — any person counts (victim included, both for truth and for
@@ -167,6 +169,20 @@ murder-room hints (victim-only rooms).
 person (any, victim included). Weaker than `adjacent_gender` (no gender named)
 and fully covered by it over the full set, so it never shifts the uniqueness
 gate — emitted as a player-facing weaker variant (ideas.md utility metrics).
+
+`alone` semantics (SPEC §4 B4 negation): the person's room holds NO other
+person (the victim counts as "other"). Stronger than every C3 incident to the
+person (it implies all `not_same_room(P, ·)`) and implies the person is
+neither in the murder room nor the killer — a nice player deduction.
+
+`only_on` / `only_adjacent` / `only_room_has_object` semantics (SPEC §4 B5):
+the person satisfies the base predicate («on O» / the §4 same-room «adjacent
+to O» / «the person's room holds O») and NO other person does — "no other"
+counts ALL people, the victim included (mirrors B3/B4; the victim is never
+named by id). The premise is part of the clue: a person failing the base
+predicate makes the whole clue false (clue_truth never throws for well-formed
+clues). For `only_room_has_object` a room-mate shares the person's room, so a
+shared object room kills the clue for everyone in it.
 
 ## 4. Puzzle JSON
 
@@ -213,6 +229,10 @@ Templates (P = person name, Q = personGenitive(person2)):
 | not_adjacent | `{P} был не рядом {instr}` |
 | adjacent_gender | `{P} был/была в одной комнате с мужчиной/женщиной` (verb agrees with gender) |
 | not_alone | `{P} был/была в комнате не один/не одна` (verb and один/одна agree with gender) |
+| alone | `{P} был/была в комнате один/одна` (verb and один/одна agree with gender) |
+| only_on | `{P} был/была единственным/единственной, кто был на {prep}` (verb and единственным/единственной agree with gender; «кто был» stays masculine singular — agreement with «кто») |
+| only_adjacent | `{P} был/была единственным/единственной, кто был рядом {instr}` (same agreement) |
+| only_room_has_object | `{P} был/была единственным/единственной, кто был в комнате, где есть {nom}` (same agreement) |
 | room_has_object | `{P} был в комнате, где есть {nom}` |
 | room_not_has_object | `{P} был в комнате, где нет {gen}` |
 | south / north / east / west | `{P} был южнее / севернее / восточнее / западнее {Q}` |
@@ -251,6 +271,14 @@ def count_solutions(puzzle: Puzzle, limit: int = 2) -> int
     at complete assignments (the room counters are exact there), plus a sound
     static prune: rooms whose D1 capacity is below two are dropped from the
     person's mask.
+  - `alone` — the negation (room counter == 1); verified the same way, pruned
+    by rooms whose D1 lower bound is two or more (a room that must hold ≥ 2
+    people can never satisfy it).
+  - `only_on` / `only_adjacent` / `only_room_has_object` — pure static cell
+    masks, no completion check: the premise mask (has O / near O / room-holds-O)
+    restricts the named person, and the uniqueness half applies the exact
+    complement mask to every other person's cell (all three base predicates
+    depend only on the person's own cell, since object positions are static).
   - D-counters count **all** people incl. the victim.
   - Murder room = victim's room: exactly one suspect there (all other suspects outside).
 - Algorithm: backtracking with MRV; **place the victim first** (murder-room pruning
@@ -270,7 +298,10 @@ def enumerate_true_clues(puzzle: Puzzle, solution: Mapping[str, Cell]) -> list[d
     # type id, gender, room id, count, op index); only clue domains from SPEC §6
     # step 5: A/B per suspect × type present on the field; B3 adjacent_gender per
     # suspect × gender present among the other suspects of the room; B4 not_alone
-    # per suspect whose room holds another person; C1 ordered
+    # per suspect whose room holds another person; B4 negation alone per suspect
+    # alone in their room; B5 only_* per suspect × type present on the field where
+    # the suspect is the lone predicate bearer among all people (victim included);
+    # C1 ordered
     # pairs, C2/C3 unordered; D1 room × op × k ∈ 0..N (true combos only); D2 global
     # if true.
 def prune_clues(puzzle: Puzzle, clues: list[dict], rng: random.Random) -> list[dict]

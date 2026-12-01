@@ -30,7 +30,15 @@ Backtracking with MRV over per-person candidate-cell bitmasks:
   optimistic static prune (rooms with no gender-g candidate are dropped
   from the person's mask); ``not_alone`` (the room holds another person at
   all) is verified the same way, pruned by rooms whose D1 capacity is
-  below two.
+  below two; ``alone`` (its negation — the room holds no other person) is
+  verified the same way (room counter == 1), pruned by rooms whose D1
+  lower bound is two or more;
+- the B5 ``only_*`` kinds (the person is the ONLY bearer of «on O» /
+  «adjacent to O» / «room holds O» among ALL people, victim included) are
+  pure static cell masks: the premise restricts the named person to the
+  predicate's cells, and the uniqueness half forbids the same predicate to
+  every other person's cell — both depend only on each person's own cell,
+  so no completion check is needed.
 
 Deterministic enumeration order: candidate cells in ascending index
 (row-major), MRV ties broken by lowest person index, killer branches in
@@ -226,7 +234,8 @@ class Prepared:
     __slots__ = (
         "geometry", "people", "n_people", "victim_idx", "suspects",
         "base", "c_clues", "d1", "room_cap", "d_lower_list", "no_empty",
-        "gender_checks", "people_by_gender", "alone_checks",
+        "gender_checks", "people_by_gender",
+        "not_alone_checks", "alone_checks",
     )
 
     def __init__(self, puzzle: Puzzle, geometry: Geometry | None = None) -> None:
@@ -240,6 +249,7 @@ class Prepared:
         self.victim_idx = people.index("victim")
         self.suspects = [i for i, pid in enumerate(people) if pid != "victim"]
         self.base = self._person_masks(puzzle, geo.allowed_mask)
+        self._apply_only_clue_masks(puzzle)
         self._parse_c_clues(puzzle)
         self._parse_d_clues(puzzle)
         self._parse_gender_clues(puzzle)
@@ -289,6 +299,50 @@ class Prepared:
                         mask &= full & ~tm[2]
             masks.append(mask & full)
         return masks
+
+    # -- B5 only_* clues: static per-person cell masks -----------------
+
+    _ONLY_KIND_LAYER = {
+        "only_on": 0,             # «on O» cell mask
+        "only_adjacent": 1,       # «adjacent to O» (same-room) cell mask
+        "only_room_has_object": 2,  # «room holds O» cell mask
+    }
+
+    def _apply_only_clue_masks(self, puzzle: Puzzle) -> None:
+        """B5 ``only_*`` kinds as static per-person cell masks.
+
+        The clue holds iff the named person's cell satisfies the base
+        predicate and NO other person's cell does.  All three base
+        predicates depend only on the person's own cell (object positions
+        are static), so the premise is a mask on the named person and the
+        uniqueness half is the exact complement mask on every other person
+        — no completion check needed, and an unsatisfiable premise empties
+        the person's mask like any A/B clue.
+        """
+        index = {pid: i for i, pid in enumerate(self.people)}
+        base = self.base
+        full = self.geometry.full_mask
+        for clue in puzzle.clues:
+            kind = clue.get("kind")
+            layer = self._ONLY_KIND_LAYER.get(kind)
+            if layer is None:
+                continue
+            i = index.get(clue.get("person"))
+            if i is None:
+                # unknown person: reachable only without validate() (clue_truth
+                # raises on the same input, so skipping keeps parity for
+                # well-formed puzzles and fails loudly elsewhere)
+                continue
+            otype = clue.get("object_type")
+            if isinstance(otype, str):
+                pred = self.geometry.type_masks(otype)[layer]
+            else:
+                pred = 0  # malformed type: the premise is unsatisfiable
+            base[i] &= pred
+            others = full & ~pred
+            for j in range(self.n_people):
+                if j != i:
+                    base[j] &= others
 
     # -- C clues: pairwise constraints checked on assignment ------------
 
@@ -356,32 +410,48 @@ class Prepared:
         self.people_by_gender = {g: tuple(v) for g, v in by_gender.items()}
 
     def _parse_alone_clues(self, puzzle: Puzzle) -> None:
-        """``not_alone`` {person} — the person's room holds at least one
-        OTHER person.  Verified exactly at complete assignments (room
-        counters are alive there); a cheap static prune drops candidates in
-        rooms whose clue-implied capacity is below two.
+        """Room-population presence kinds, both ``{person}`` only:
+
+        - ``not_alone`` — the person's room holds at least one OTHER person;
+        - ``alone`` — the negation: the person's room holds no other person.
+
+        Both are verified exactly at complete assignments (room counters
+        are alive there); cheap static prunes in ``_prune_alone_clues``.
         """
         index = {pid: i for i, pid in enumerate(self.people)}
-        self.alone_checks = [
+        self.not_alone_checks = [
             index[clue["person"]] for clue in puzzle.clues
             if clue.get("kind") == "not_alone"
             and clue.get("person") in index
         ]
+        self.alone_checks = [
+            index[clue["person"]] for clue in puzzle.clues
+            if clue.get("kind") == "alone"
+            and clue.get("person") in index
+        ]
 
     def _prune_alone_clues(self) -> None:
-        """Sound static prune for not_alone: a room whose D1 capacity is
-        below two people can never satisfy the clue, so those cells are
-        dropped from the person's mask."""
-        if not self.alone_checks:
+        """Sound static prunes for the presence kinds: ``not_alone`` needs
+        a room whose D1 capacity allows two people; ``alone`` needs a room
+        whose D1 lower bound is below two (a room that must hold >= 2
+        people can never satisfy it).  Only removes cells no solution uses.
+        """
+        if not self.not_alone_checks and not self.alone_checks:
             return
         base = self.base
         room_cells = self.geometry.room_cells
-        allowed = 0
+        room_needs = dict(self.d_lower_list)
+        fits_two = 0
+        fits_one = 0
         for rid in range(1, self.geometry.n_rooms + 1):
             if self.room_cap[rid] >= 2:
-                allowed |= room_cells[rid]
+                fits_two |= room_cells[rid]
+            if room_needs.get(rid, 0) < 2:
+                fits_one |= room_cells[rid]
+        for i in self.not_alone_checks:
+            base[i] &= fits_two
         for i in self.alone_checks:
-            base[i] &= allowed
+            base[i] &= fits_one
 
     def _prune_gender_clues(self) -> None:
         """Sound optimistic static prune for adjacent_gender: a candidate
@@ -668,6 +738,7 @@ class Prepared:
         no_empty = self.no_empty
         gender_checks = self.gender_checks
         people_by_gender = self.people_by_gender
+        not_alone_checks = self.not_alone_checks
         alone_checks = self.alone_checks
         n_rooms = geo.n_rooms
         people = self.people
@@ -711,8 +782,12 @@ class Prepared:
                         return
                 # not_alone: the person's room holds at least one other
                 # person (the room counters are exact here)
-                for p_idx in alone_checks:
+                for p_idx in not_alone_checks:
                     if counts[room_id_of[assigned[p_idx]]] < 2:
+                        return
+                # alone: the negation — the room holds no other person
+                for p_idx in alone_checks:
+                    if counts[room_id_of[assigned[p_idx]]] != 1:
                         return
                 yield {people[i]: (c // w, c % w)
                        for i, c in enumerate(assigned)}

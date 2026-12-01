@@ -80,9 +80,17 @@ function wasVerb(peopleMap, id) {
   return p.gender === 'f' ? 'была' : 'был';
 }
 
-/** «не один» / «не одна» for the not_alone template, same agreement. */
+/** «(не) один» / «(не) одна» for the not_alone / alone templates, same
+ *  agreement. */
 function loneForm(peopleMap, id) {
   return wasVerb(peopleMap, id) === 'была' ? 'одна' : 'один';
+}
+
+/** «единственным» / «единственной» for the only_* templates, same
+ *  agreement (instrumental; the «кто был …» clause stays masculine
+ *  singular — standard agreement with «кто»). */
+function uniqueForm(peopleMap, id) {
+  return wasVerb(peopleMap, id) === 'была' ? 'единственной' : 'единственным';
 }
 
 /**
@@ -120,6 +128,16 @@ export function clueToText(clue, peopleMap, roomsMap) {
     case 'not_alone':
       // «не один» / «не одна» agrees with the person's gender
       return `${name(clue.person)} ${was(clue.person)} в комнате не ${loneForm(peopleMap, clue.person)}`;
+    case 'alone':
+      // the negation of not_alone: «один» / «одна» agrees with the gender
+      return `${name(clue.person)} ${was(clue.person)} в комнате ${loneForm(peopleMap, clue.person)}`;
+    case 'only_on':
+      // «кто был …» stays masculine singular (agreement with «кто»)
+      return `${name(clue.person)} ${was(clue.person)} ${uniqueForm(peopleMap, clue.person)}, кто был на ${objForms(clue.object_type).prep}`;
+    case 'only_adjacent':
+      return `${name(clue.person)} ${was(clue.person)} ${uniqueForm(peopleMap, clue.person)}, кто был рядом ${objForms(clue.object_type).instr}`;
+    case 'only_room_has_object':
+      return `${name(clue.person)} ${was(clue.person)} ${uniqueForm(peopleMap, clue.person)}, кто был в комнате, где есть ${objForms(clue.object_type).nom}`;
     case 'south':
     case 'north':
     case 'east':

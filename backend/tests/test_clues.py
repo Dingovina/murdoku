@@ -125,6 +125,32 @@ def clue_is_true(puzzle, solution, clue):
         return any(pid != clue["person"]
                    and puzzle.room_of(solution[pid]) is room
                    for pid in solution)
+    if kind == "alone":
+        # the negation of not_alone: no other person in the room
+        room = puzzle.room_of(solution[clue["person"]])
+        if room is None:
+            return False
+        return all(pid == clue["person"]
+                   or puzzle.room_of(solution[pid]) is not room
+                   for pid in solution)
+    if kind in ("only_on", "only_adjacent", "only_room_has_object"):
+        # the person satisfies the base predicate and no other person
+        # (victim included) does; predicate depends only on the cell
+        otype = clue["object_type"]
+        pid = clue["person"]
+
+        def base_has(cell):
+            if kind == "only_on":
+                return type_at(puzzle, cell) == otype
+            if kind == "only_adjacent":
+                return near(puzzle, cell, otype)
+            room = puzzle.room_of(cell)
+            return room is not None and otype in room_types(puzzle, room)
+
+        if not base_has(solution[pid]):
+            return False
+        return all(other == pid or not base_has(solution[other])
+                   for other in solution)
     if kind in ("south", "north", "east", "west"):
         a, b = solution[clue["person"]], solution[clue["person2"]]
         return {"south": a[0] > b[0], "north": a[0] < b[0],
@@ -269,6 +295,36 @@ def test_enumerate_covers_exactly_the_true_domain_clues():
     all_occupied = all(counts[room.id] >= 1 for room in puzzle.rooms)
     assert ({"kind": "no_empty_rooms"} in clues) == all_occupied
 
+    # alone / not_alone: for every suspect exactly one of the two holds,
+    # and exactly that one is emitted (the victim counts as "other")
+    people = puzzle.people_ids()
+    for pid in suspects:
+        room = puzzle.room_of(solution[pid])
+        shared = any(q != pid and puzzle.room_of(solution[q]) is room
+                     for q in people)
+        expect = "not_alone" if shared else "alone"
+        assert {"kind": expect, "person": pid} in clues
+        assert {"kind": "alone" if shared else "not_alone",
+                "person": pid} not in clues
+
+    # B5 only_*: emitted exactly for the lone bearer of each predicate over
+    # ALL people (the victim included — a lone victim bearer emits nothing)
+    for otype in types_present:
+        holders = {
+            "only_on": [q for q in people
+                        if type_at(puzzle, solution[q]) == otype],
+            "only_adjacent": [q for q in people
+                              if near(puzzle, solution[q], otype)],
+            "only_room_has_object": [
+                q for q in people
+                if otype in room_types(puzzle, puzzle.room_of(solution[q]))],
+        }
+        for kind, bearers in holders.items():
+            emitted = [c["person"] for c in clues
+                       if c["kind"] == kind and c["object_type"] == otype]
+            assert emitted == (bearers if len(bearers) == 1
+                               and bearers[0] in suspects else [])
+
 
 def test_enumerate_never_mentions_victim_or_voids():
     puzzle = scenario_puzzle()
@@ -306,6 +362,21 @@ def gendered_people():
 
 def gendered_puzzle(clues=()):
     puzzle = Puzzle(3, 3, scenario_rooms(), (), gendered_people(),
+                    tuple(clues))
+    puzzle.validate()
+    return puzzle
+
+
+def only_puzzle(clues=()):
+    """3x3, gendered people, TWO sofa instances (rooms 2 and 3) plus an
+    armchair (room 1) — cross-instance uniqueness scenarios for the B5
+    only_* kinds: a type present in several rooms can have no lone bearer."""
+    objects = (
+        ObjectInstance("obj_1", "sofa", frozenset({(0, 2)})),      # room 2
+        ObjectInstance("obj_2", "sofa", frozenset({(2, 0)})),      # room 3
+        ObjectInstance("obj_3", "armchair", frozenset({(0, 1)})),  # room 1
+    )
+    puzzle = Puzzle(3, 3, scenario_rooms(), objects, gendered_people(),
                     tuple(clues))
     puzzle.validate()
     return puzzle
@@ -425,6 +496,12 @@ def test_adjacent_gender_solver_matches_brute_force():
         [{"kind": "not_alone", "person": "suspect_2"}],
         [{"kind": "not_alone", "person": "suspect_1"},
          {"kind": "room_count", "room": 3, "count": 0, "op": "eq"}],
+        [{"kind": "alone", "person": "suspect_1"}],
+        [{"kind": "alone", "person": "suspect_2"}],
+        # no objects on the field: the only_* premise is unsatisfiable
+        [{"kind": "only_on", "person": "suspect_1", "object_type": "bed"}],
+        [{"kind": "only_room_has_object", "person": "suspect_2",
+          "object_type": "sofa"}],
     ]
     for extra in variants:
         probe = Puzzle(3, 3, base.rooms, base.objects, base.people,
@@ -452,6 +529,133 @@ def test_not_alone_emission():
     clues = enumerate_true_clues(puzzle, murder)
     assert [c for c in clues if c["kind"] == "not_alone"] == \
         [{"kind": "not_alone", "person": "suspect_2"}]
+
+
+def test_alone_emission():
+    """alone {person}: the negation of not_alone — emitted iff the
+    suspect's room holds NO other person, the victim included.  Together
+    the two kinds partition the suspects of every placement."""
+    puzzle = gendered_puzzle()
+    # both suspects in room 1 (with each other), victim in room 3
+    together = {"suspect_1": (1, 1), "suspect_2": (0, 0), "victim": (2, 2)}
+    clues = enumerate_true_clues(puzzle, together)
+    assert [c for c in clues if c["kind"] == "alone"] == []
+    # each suspect alone in their room -> alone for both
+    split = {"suspect_1": (1, 1), "suspect_2": (0, 2), "victim": (2, 2)}
+    clues = enumerate_true_clues(puzzle, split)
+    assert sorted(c["person"] for c in clues
+                  if c["kind"] == "alone") == ["suspect_1", "suspect_2"]
+    # suspect_2 shares the murder room with the victim -> alone only for
+    # suspect_1; alone and not_alone are exact complements
+    murder = {"suspect_1": (0, 2), "suspect_2": (1, 0), "victim": (0, 0)}
+    clues = enumerate_true_clues(puzzle, murder)
+    assert [c for c in clues if c["kind"] == "alone"] == \
+        [{"kind": "alone", "person": "suspect_1"}]
+    for placement in (together, split, murder):
+        emitted = enumerate_true_clues(puzzle, placement)
+        alone = {c["person"] for c in emitted if c["kind"] == "alone"}
+        not_alone = {c["person"] for c in emitted
+                     if c["kind"] == "not_alone"}
+        assert alone | not_alone == set(puzzle.suspect_ids())
+        assert not alone & not_alone
+
+
+def test_only_kinds_emission():
+    """B5 only_* kinds: emitted exactly when ONE suspect is the lone bearer
+    of the predicate among ALL people (the victim counts; a room-mate in
+    the same object room or a person near/on another instance of the same
+    type kills the emission)."""
+    puzzle = only_puzzle()
+    # s1 shares room 1 (the armchair room) with the victim, whose cell
+    # (0,0) is adjacent to the same armchair -> no only_adjacent(s1) and no
+    # only_room_has_object(s1); s2 alone in room 3 keeps the sofa-room
+    # uniqueness (the victim's room 1 holds no sofa)
+    shared = {"suspect_1": (1, 1), "suspect_2": (2, 2), "victim": (0, 0)}
+    clues = enumerate_true_clues(puzzle, shared)
+    only = [c for c in clues if c["kind"].startswith("only_")]
+    assert all(clue_is_true(puzzle, shared, c) for c in only)
+    assert {(c["kind"], c["person"], c["object_type"]) for c in only} == {
+        ("only_room_has_object", "suspect_2", "sofa"),
+    }
+    # alone/not_alone still emitted for the same placement
+    assert [c["person"] for c in clues if c["kind"] == "alone"] == \
+        ["suspect_2"]
+
+    # s2 at (2,1) is adjacent to the sofa at (2,0) (same room, not on it);
+    # the victim stands ON the other sofa — never «рядом» (own-cell rule) —
+    # so s2 is the lone «рядом с диваном» bearer.  s1 alone in room 1 is
+    # the lone armchair-room holder.  The victim on the sofa also makes
+    # only_on impossible (its bearer is not a suspect).
+    lone = {"suspect_1": (1, 0), "suspect_2": (2, 1), "victim": (0, 2)}
+    clues = enumerate_true_clues(puzzle, lone)
+    only = [c for c in clues if c["kind"].startswith("only_")]
+    assert all(clue_is_true(puzzle, lone, c) for c in only)
+    assert {(c["kind"], c["person"], c["object_type"]) for c in only} == {
+        ("only_adjacent", "suspect_2", "sofa"),
+        ("only_room_has_object", "suspect_1", "armchair"),
+    }
+    assert all(c["kind"] != "only_on" for c in clues)
+
+    # standing ON an object: s1 on the only armchair is the lone «на
+    # кресле» bearer; the victim shares s1's room (kills the room-level
+    # uniqueness for s1); s2 alone in room 3 is the lone sofa-room holder
+    on_obj = {"suspect_1": (0, 1), "suspect_2": (2, 2), "victim": (1, 0)}
+    clues = enumerate_true_clues(puzzle, on_obj)
+    only = [c for c in clues if c["kind"].startswith("only_")]
+    assert all(clue_is_true(puzzle, on_obj, c) for c in only)
+    # nobody is adjacent to any object here -> no only_adjacent anywhere
+    assert {(c["kind"], c["person"], c["object_type"]) for c in only} == {
+        ("only_on", "suspect_1", "armchair"),
+        ("only_room_has_object", "suspect_2", "sofa"),
+    }
+
+
+def test_only_and_alone_solver_matches_brute_force():
+    """Solver parity oracle for ``alone`` and the B5 kinds (mirrors the
+    adjacent_gender test above): the solver's count equals the brute-force
+    count for every variant — the static only_* masks, the alone prune and
+    the completion checks never drop or admit a solution."""
+    base = only_puzzle([
+        {"kind": "same_room", "person": "suspect_1", "person2": "victim"},
+    ])
+    variants = [
+        [],
+        [{"kind": "alone", "person": "suspect_1"}],
+        [{"kind": "alone", "person": "suspect_2"}],
+        [{"kind": "only_on", "person": "suspect_1",
+          "object_type": "armchair"}],
+        [{"kind": "only_on", "person": "suspect_2",
+          "object_type": "sofa"}],
+        [{"kind": "only_adjacent", "person": "suspect_1",
+          "object_type": "armchair"}],
+        [{"kind": "only_adjacent", "person": "suspect_2",
+          "object_type": "sofa"}],
+        [{"kind": "only_room_has_object", "person": "suspect_1",
+          "object_type": "armchair"}],
+        [{"kind": "only_room_has_object", "person": "suspect_2",
+          "object_type": "sofa"}],
+        # combined with D1: room capacities interact with the counts
+        [{"kind": "alone", "person": "suspect_1"},
+         {"kind": "room_count", "room": 1, "count": 2, "op": "eq"}],
+        [{"kind": "only_on", "person": "suspect_2",
+          "object_type": "sofa"},
+         {"kind": "room_count", "room": 3, "count": 1, "op": "eq"}],
+        [{"kind": "only_adjacent", "person": "suspect_1",
+          "object_type": "armchair"},
+         {"kind": "room_count", "room": 2, "count": 1, "op": "ge"}],
+        [{"kind": "only_room_has_object", "person": "suspect_2",
+          "object_type": "sofa"},
+         {"kind": "room_count", "room": 3, "count": 2, "op": "le"}],
+        # contradictory pair: alone and not_alone on the same person
+        [{"kind": "alone", "person": "suspect_1"},
+         {"kind": "not_alone", "person": "suspect_1"}],
+    ]
+    for extra in variants:
+        probe = Puzzle(3, 3, base.rooms, base.objects, base.people,
+                       tuple(base.clues) + tuple(extra))
+        want = brute_force_count(probe)
+        got = count_solutions(probe, 100)
+        assert got == want, f"mismatch for {extra}: solver={got}, brute={want}"
 
 
 def test_adjacent_gender_unsatisfiable_when_gender_absent():

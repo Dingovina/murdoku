@@ -128,6 +128,29 @@ class TruthContext:
             return any(other != pid
                        and self.puzzle.room_of(placement[other]) is room
                        for other in self._people)
+        if kind == "alone":
+            # the negation of B4: the person's room holds NO other person
+            # (any person counts, the victim included); no room -> false,
+            # mirroring not_alone
+            room = self.puzzle.room_of(placement[clue["person"]])
+            pid = clue["person"]
+            if room is None:
+                return False
+            return all(other == pid
+                       or self.puzzle.room_of(placement[other]) is not room
+                       for other in self._people)
+        if kind in ("only_on", "only_adjacent", "only_room_has_object"):
+            # SPEC §4 B5: the person satisfies the base predicate and NO
+            # other person does — every person counts, the victim included.
+            # A false premise (the person itself fails the predicate) makes
+            # the whole clue false.
+            otype = clue["object_type"]  # KeyError when missing (malformed)
+            pid = clue["person"]
+            if not self._person_has(kind, placement[pid], otype):
+                return False
+            return all(other == pid
+                       or not self._person_has(kind, placement[other], otype)
+                       for other in self._people)
         if kind in _DIRECTIONAL:
             return _DIRECTIONAL[kind](placement[clue["person"]],
                                       placement[clue["person2"]])
@@ -197,6 +220,19 @@ class TruthContext:
             return False  # standing on O is never «рядом с O» (both bed cells)
         return any(self.type_at.get(nb) == otype
                    for nb in self._near_cells.get(cell, ()))
+
+    def _person_has(self, kind: str, cell, otype: str) -> bool:
+        """Base predicate of a B5 ``only_*`` kind evaluated for one cell
+        (``kind`` is ``only_on`` / ``only_adjacent`` /
+        ``only_room_has_object``; the predicate depends only on the cell,
+        which is what makes the uniqueness half a per-person property)."""
+        if kind == "only_on":
+            return self.type_at.get(cell) == otype
+        if kind == "only_adjacent":
+            return self._near(cell, otype)
+        room = self.puzzle.room_of(cell)  # only_room_has_object
+        return room is not None \
+            and otype in self.room_types.get(room.id, ())
 
 
 def unique_killer(puzzle: Puzzle, placement: dict) -> str | None:

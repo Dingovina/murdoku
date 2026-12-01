@@ -213,6 +213,62 @@ test('not_alone renders with gender-agreed «не один / не одна»', (
     'Подозреваемый_3 был в комнате не один');
 });
 
+test('alone renders with gender-agreed «один / одна»', () => {
+  assert.equal(
+    namedText({ kind: 'alone', person: 'suspect_2' }),
+    'Пётр был в комнате один');
+  assert.equal(
+    namedText({ kind: 'alone', person: 'suspect_1' }),
+    'Анна была в комнате одна');
+  // legacy people without gender render masculine
+  assert.equal(
+    clueToText({ kind: 'alone', person: 'suspect_3' }, NAMED_PEOPLE),
+    'Подозреваемый_3 был в комнате один');
+});
+
+test('only_on renders «единственным, кто был на …» with gender agreement', () => {
+  assert.equal(
+    namedText({ kind: 'only_on', person: 'suspect_2', object_type: 'bed' }),
+    'Пётр был единственным, кто был на кровати');
+  // «была» agrees with Анна, but the «кто был» clause stays masculine
+  // (standard agreement with «кто»)
+  assert.equal(
+    namedText({ kind: 'only_on', person: 'suspect_1', object_type: 'bed' }),
+    'Анна была единственной, кто был на кровати');
+  // legacy people without gender render masculine
+  assert.equal(
+    clueToText({ kind: 'only_on', person: 'suspect_3', object_type: 'bed' },
+      NAMED_PEOPLE),
+    'Подозреваемый_3 был единственным, кто был на кровати');
+});
+
+test('only_adjacent renders «единственным, кто был рядом …»', () => {
+  assert.equal(
+    namedText({ kind: 'only_adjacent', person: 'suspect_2',
+      object_type: 'wardrobe' }),
+    'Пётр был единственным, кто был рядом со шкафом');
+  assert.equal(
+    namedText({ kind: 'only_adjacent', person: 'suspect_1',
+      object_type: 'wardrobe' }),
+    'Анна была единственной, кто был рядом со шкафом');
+});
+
+test('only_room_has_object renders «единственным, кто был в комнате, где есть …»', () => {
+  assert.equal(
+    namedText({ kind: 'only_room_has_object', person: 'suspect_2',
+      object_type: 'tv' }),
+    'Пётр был единственным, кто был в комнате, где есть телевизор');
+  assert.equal(
+    namedText({ kind: 'only_room_has_object', person: 'suspect_1',
+      object_type: 'tv' }),
+    'Анна была единственной, кто был в комнате, где есть телевизор');
+  // legacy people without gender render masculine
+  assert.equal(
+    clueToText({ kind: 'only_room_has_object', person: 'suspect_3',
+      object_type: 'tv' }, NAMED_PEOPLE),
+    'Подозреваемый_3 был единственным, кто был в комнате, где есть телевизор');
+});
+
 test('clueToText has no trailing period', () => {
   for (const clue of [
     { kind: 'on', person: 'suspect_1', object_type: 'bed' },
