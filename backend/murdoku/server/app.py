@@ -1,8 +1,13 @@
 """Starlette application: puzzle/check API + static frontend (ARCHITECTURE §8).
 
-- ``GET /api/puzzle`` — generate a puzzle (deferred import of
-  ``murdoku.generator``, stage 2) and return it with a token carrying the
-  solution and the killer id.
+- ``GET /api/puzzle`` — serve a puzzle with a token carrying the solution
+  and the killer id.  UNSEEDED requests pop a pre-generated puzzle from the
+  background pool (:mod:`murdoku.server.pool`) when one is ready and fall
+  back to on-demand generation otherwise; SEEDED requests always generate
+  on demand (deterministic contract, SPEC §6/§7).  Generation is CPU-bound
+  pure Python, so it NEVER runs on the event loop thread: the preferred
+  path is the pool's ProcessPoolExecutor (no GIL contention) and the
+  fallback is Starlette's threadpool.
 - ``POST /api/check`` — stateless check of placements + accusation against
   the token payload.
 - ``/`` — the repo-root ``frontend/`` directory as static files.
@@ -11,19 +16,29 @@ Monkeypatch seam for tests (generator may not exist yet — stage 2 owns the
 module): insert a stub module into ``sys.modules["murdoku.generator"]`` with
 ``generate(seed, difficulty)`` and ``GenerationError`` attributes, or (once
 stage 2 exists) patch ``murdoku.generator.generate`` directly — the handler
-re-imports on every request.
+re-imports on every request.  The seam works because on-demand generation
+runs in-process (threadpool); process-pool workers run the real generator.
+The pool itself is created by the app lifespan and never under a bare
+``TestClient`` (which does not run lifespan), so the whole suite stays
+deterministic; tests that need a pool attach one to :data:`_pool` directly
+or call :func:`set_pool`.
 """
 
+import asyncio
 import json
 import os
 import secrets
 import sys
 import uuid
 from collections.abc import Iterable
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from concurrent.futures import BrokenExecutor
+
 from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
@@ -31,6 +46,7 @@ from starlette.staticfiles import StaticFiles
 
 from .. import clue_truth
 from ..model import Puzzle, PuzzleValidationError
+from . import pool as pool_mod
 from . import tokens
 
 DIFFICULTIES = ("easy", "medium", "hard", "expert")
@@ -108,6 +124,73 @@ def _killer_id(puzzle, solution: dict) -> str:
     return killer
 
 
+# ----------------------------------------------------------------------
+# Background pre-generation pool (ARCHITECTURE §8)
+# ----------------------------------------------------------------------
+
+# The live pool, set by the lifespan startup (real server) or attached by
+# tests.  None -> every request takes the on-demand path (pre-pool behavior).
+_pool: pool_mod.PuzzlePool | None = None
+
+
+def set_pool(pool: pool_mod.PuzzlePool | None) -> None:
+    """Attach/detach the pool (used by the lifespan and by tests)."""
+    global _pool
+    _pool = pool
+
+
+@asynccontextmanager
+async def _lifespan(app: Starlette):
+    """Start background warming once the server is up (uvicorn runs the
+    lifespan after binding the socket, so listen is never delayed) and stop
+    the pool on shutdown.  ``MURDOKU_POOL=0`` skips the pool entirely."""
+    pool_instance = None
+    if pool_mod.pool_enabled():
+        pool_instance = pool_mod.PuzzlePool(pool_mod.pool_targets())
+        pool_instance.start()
+        set_pool(pool_instance)
+    try:
+        yield
+    finally:
+        set_pool(None)
+        if pool_instance is not None:
+            pool_instance.stop()
+
+
+async def _generate_attempt(seed: int, difficulty: str) -> tuple[dict, dict, str]:
+    """One generation attempt, off the event loop either way.
+
+    Preferred: the pool's ProcessPoolExecutor — a separate process has no
+    GIL, so even a ~90 s expert generation cannot stall HTTP handling.
+    Fallback: Starlette's threadpool — required for the test seam (the
+    ``sys.modules["murdoku.generator"]`` stub only exists in this process)
+    and used automatically when the pool is off or its executor died.
+
+    Returns ``(puzzle_dict, solution, killer_id)``, the same picklable
+    triple the process-pool worker produces.
+    """
+    executor = _pool.executor if _pool is not None else None
+    if executor is not None:
+        loop = asyncio.get_running_loop()
+        try:
+            return await loop.run_in_executor(
+                executor, pool_mod.generate_worker, seed, difficulty
+            )
+        except BrokenExecutor:
+            # worker process died (e.g. killed): stop using the executor and
+            # still answer this request through the in-process path
+            if _pool is not None:
+                _pool.break_executor()
+    from murdoku.generator import generate  # deferred: stage 2 owns the module
+
+    result = await run_in_threadpool(generate, seed, difficulty)
+    return (
+        result.puzzle.to_dict(),
+        {pid: [r, c] for pid, (r, c) in result.solution.items()},
+        _killer_id(result.puzzle, result.solution),
+    )
+
+
 async def api_puzzle(request: Request) -> JSONResponse:
     """GET /api/puzzle?difficulty={easy|medium|hard|expert}[&seed=N]."""
     difficulty = request.query_params.get("difficulty", "medium")
@@ -124,47 +207,54 @@ async def api_puzzle(request: Request) -> JSONResponse:
         except ValueError:
             return _error(f"bad seed {raw_seed!r}: must be an integer")
 
-    from murdoku.generator import (  # deferred: stage 2 owns the module
-        GenerationError,
-        generate,
-    )
+    from murdoku.generator import GenerationError  # deferred: seam import
 
-    result = None
+    triple = None
     if seeded:
         # Explicit seed: a deterministic contract (SPEC §6/§7) — exactly one
-        # attempt, never re-seeded.  A seed can legitimately exhaust the
-        # generator's outer attempts (SPEC §6); the client did nothing
-        # wrong, so answer 503 (retryable server-side failure) with the same
-        # JSON error shape as the 400 paths instead of a bare 500.
+        # attempt, never re-seeded, never served from the pool.  A seed can
+        # legitimately exhaust the generator's outer attempts (SPEC §6); the
+        # client did nothing wrong, so answer 503 (retryable server-side
+        # failure) with the same JSON error shape as the 400 paths instead
+        # of a bare 500.
         try:
-            result = generate(seed, difficulty)
+            triple = await _generate_attempt(seed, difficulty)
         except GenerationError:
             return _generation_failed(difficulty, seed=seed)
     else:
-        # No explicit seed: silently retry with fresh random seeds; only a
-        # full streak of failures becomes a 503.  The drawn seed travels in
-        # the token (needed for alternative-win logging).
-        for _ in range(GENERATION_RETRIES):
-            seed = secrets.randbelow(2**32)
-            try:
-                result = generate(seed, difficulty)
-                break
-            except GenerationError:
-                continue
-        if result is None:
-            return _generation_failed(difficulty, seed=None)
+        # No explicit seed: prefer a ready pool item (instant; the item's
+        # own seed travels in the token, so the anti-cheat contract holds).
+        item = _pool.pop(difficulty) if _pool is not None else None
+        if item is not None:
+            seed = item.seed
+            triple = (item.puzzle_dict, item.solution, item.killer_id)
+        else:
+            # Pool empty (right after startup or after a burst): silently
+            # retry with fresh random seeds; only a full streak of failures
+            # becomes a 503.  The drawn seed travels in the token (needed
+            # for alternative-win logging).
+            for _ in range(GENERATION_RETRIES):
+                seed = secrets.randbelow(2**32)
+                try:
+                    triple = await _generate_attempt(seed, difficulty)
+                    break
+                except GenerationError:
+                    continue
+            if triple is None:
+                return _generation_failed(difficulty, seed=None)
+    puzzle_dict, solution, killer_id = triple
     payload = {
         "game_id": uuid.uuid4().hex,
         "difficulty": difficulty,
         "seed": seed,
-        "solution": {pid: [r, c] for pid, (r, c) in result.solution.items()},
-        "killer_id": _killer_id(result.puzzle, result.solution),
+        "solution": solution,
+        "killer_id": killer_id,
         # The full puzzle rides in the token so the stateless /api/check can
         # validate ALTERNATIVE (non-identical) solutions against the clues.
-        "puzzle": result.puzzle.to_dict(),
+        "puzzle": puzzle_dict,
     }
     token = tokens.make_token(payload)
-    return JSONResponse({"puzzle": result.puzzle.to_dict(), "token": token})
+    return JSONResponse({"puzzle": puzzle_dict, "token": token})
 
 
 async def api_check(request: Request) -> JSONResponse:
@@ -330,4 +420,4 @@ routes = [
           name="frontend"),
 ]
 
-app = Starlette(routes=routes)
+app = Starlette(routes=routes, lifespan=_lifespan)
