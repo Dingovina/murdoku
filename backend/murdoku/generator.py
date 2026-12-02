@@ -22,14 +22,20 @@ Steps:
 5. enumerate ALL true clues; if the full set is not unique — the outer
    attempt fails (removing clues can never reduce the solution count, so a
    non-unique full set can never be pruned to unique); otherwise greedily
-   prune and assert the final set is unique.
+   prune and assert the final set is unique;
+6. score the kept set (murdoku.metrics: diversity, per-clue utility) and
+   apply the diversity gate — attempts below
+   ``metrics.DIVERSITY_MIN[difficulty]`` are rejected;
+7. metadata: seed, timing, structure counts, and the metrics block.
 """
 
+import os
 from dataclasses import dataclass
 from random import Random
 from time import perf_counter
 
 from .clues import PruneAborted, enumerate_true_clues, prune_clues
+from .metrics import compute_metrics, passes_gate, shannon_diversity
 from .model import (
     OBJECT_TYPE_IDS,
     OBJECT_TYPES,
@@ -58,6 +64,17 @@ DIFFICULTIES: tuple[str, ...] = tuple(DIFFICULTY_PARAMS)
 
 STEP_ATTEMPTS = 50   # per-step attempt limit (SPEC §6)
 OUTER_ATTEMPTS = 40  # outer attempt limit (SPEC §6)
+
+# Diversity gate (ideas.md): an attempt whose kept-clue-set diversity falls
+# below metrics.DIVERSITY_MIN[difficulty] is rejected — one outer attempt is
+# lost (a full prune), which is why the thresholds are calibrated
+# conservatively on the measured pre-gate distributions
+# (scripts/bench_clue_metrics.py).  The gate consumes no RNG: a rejected
+# attempt sits at the exact stream position a completed-but-rejected attempt
+# would reach, so the seed -> puzzle mapping stays deterministic.
+# MURDOKU_NO_DIVERSITY_GATE=1 disables the gate (calibration benchmarking);
+# tests may also monkeypatch this flag.
+DIVERSITY_GATE = os.environ.get("MURDOKU_NO_DIVERSITY_GATE") != "1"
 
 _FULL_TYPE_IDS = tuple(
     t for t in OBJECT_TYPE_IDS if OBJECT_TYPES[t].cls == FULL)
@@ -138,9 +155,10 @@ def generate(seed: int, difficulty: str) -> GenerationResult:
     rng = Random(seed)
     started = perf_counter()
     for attempt in range(1, OUTER_ATTEMPTS + 1):
-        found = _attempt(rng, params)
+        found = _attempt(rng, params, difficulty)
         if found is not None:
-            rooms, objects, people, solution, kept, full_count = found
+            rooms, objects, people, solution, kept, full_count, metrics = \
+                found
             size = params["size"]
             puzzle = Puzzle(size, size, rooms, objects, people, tuple(kept))
             elapsed_ms = (perf_counter() - started) * 1000.0
@@ -155,6 +173,7 @@ def generate(seed: int, difficulty: str) -> GenerationResult:
                 "room_count": len(rooms),
                 "object_count": len(objects),
                 "void_cells": size * size - len(puzzle.playable_cells()),
+                "metrics": metrics,
             }
             return GenerationResult(puzzle, solution, meta)
     raise GenerationError(
@@ -166,7 +185,7 @@ def generate(seed: int, difficulty: str) -> GenerationResult:
 # one outer attempt
 # ----------------------------------------------------------------------
 
-def _attempt(rng: Random, params: dict):
+def _attempt(rng: Random, params: dict, difficulty: str):
     """Run one outer attempt; return its parts or None on any failure.
 
     The RNG stream continues across attempts, which keeps the mapping
@@ -254,7 +273,16 @@ def _attempt(rng: Random, params: dict):
         # fail loudly instead of shipping a non-unique puzzle
         raise GenerationError("internal invariant violated: the pruned "
                               "clue set is not unique")
-    return rooms, objects, people, placement, kept, len(full)
+    # diversity gate (ideas.md): reject lopsided kept sets.  The entropy
+    # number needs no solver contexts, so a rejected attempt costs only the
+    # prune it already paid; the per-clue utility pass (one Prepared build
+    # per kept clue) runs for accepted attempts only.  Metrics consume no
+    # RNG — the mapping seed -> puzzle stays deterministic.
+    diversity = shannon_diversity(kept)
+    if DIVERSITY_GATE and not passes_gate(diversity, difficulty):
+        return None
+    metrics = compute_metrics(final, kept)
+    return rooms, objects, people, placement, kept, len(full), metrics
 
 
 # ----------------------------------------------------------------------
