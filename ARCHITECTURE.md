@@ -413,6 +413,50 @@ def generate(seed: int, difficulty: str) -> GenerationResult
 - Entry: `python -m murdoku.server` → uvicorn on `MURDOKU_HOST`/`MURDOKU_PORT`
   (default 127.0.0.1:8000). Out-of-field coords in placements are simply "wrong cells"
   (→ misplaced), not errors — only malformed types are 400.
+- Background puzzle pool (`murdoku/server/pool.py`): pre-generated ready puzzles so
+  UNSEEDED `/api/puzzle` answers instantly.  Design:
+  - Process model: generation is CPU-bound pure Python, so it NEVER runs on the event
+    loop thread.  Warm generation runs in a `ProcessPoolExecutor` (explicit `spawn`
+    context — the Windows default, kept explicit for portability) whose worker is a
+    module-level top-level function `generate_worker(seed, difficulty)` with picklable
+    in/out — required by spawn.  It returns `(puzzle_dict, solution, killer_id)` plain
+    data (the exact triple the handler needs to mint a token).  A control daemon
+    thread tops every difficulty up to its target and refills popped slots promptly
+    (an Event nudges it; otherwise it ticks every 0.5 s).
+  - Request path: unseeded request → non-blocking `pool.pop(difficulty)`; the minted
+    token carries THAT item's actual seed, so the anti-cheat/stateless contract is
+    unchanged.  Empty pool (startup, bursts) → the pre-pool on-demand path with its
+    `GENERATION_RETRIES = 5` fresh random seeds and a 503 on exhaustion.  Seeded
+    requests never touch the pool (deterministic contract).
+  - Event-loop offload: on-demand generation (`_generate_attempt`) prefers the pool's
+    process executor (no GIL contention) and falls back to Starlette's threadpool —
+    the threadpool path is also what keeps the `sys.modules["murdoku.generator"]`
+    test seam working (stubs only exist in-process; process workers always run the
+    real generator).  Measured (dev machine): with a GIL-bound busy generation in the
+    threadpool a concurrent static request completed in ~0.4 s (loop alive, throughput
+    shared); with the process pool it completed in ~0.01 s.  If the executor dies
+    (`BrokenProcessPool`), the pool suspends itself with a stderr warning and every
+    request transparently uses the threadpool.
+  - Lifecycle: the Starlette lifespan creates and starts the pool AFTER uvicorn binds
+    the socket (listen is never delayed) and stops it on shutdown.  Pool state is
+    in-memory only — nothing persisted, tokens are minted per request as before.
+  - Failure policy: a warm generation that raises is logged to stderr and retried
+    with a FRESH seed after exponential backoff (2 s doubling, 30 s cap); pool
+    failures never crash the server or affect responses.
+  - Env knobs (read once at pool creation): `MURDOKU_POOL` = `1` (default) / `0` —
+    `0` disables the pool entirely (no lifespan attachment, no processes; requests
+    behave exactly as pre-pool, answers byte-identical); `MURDOKU_POOL_SIZE_EASY` /
+    `_MEDIUM` / `_HARD` / `_EXPERT` — ready-puzzle targets, defaults 3/2/1/1
+    (expert is the expensive one, hence 1); `MURDOKU_POOL_WORKERS` — executor
+    `max_workers`, default `min(4, os.cpu_count())`.  Invalid values fall back to
+    defaults with a stderr warning.
+  - Test seams: `PuzzlePool(targets, seed_fn=..., submit_fn=...)` accepts an injected
+    `(seed, difficulty) -> Future` submitter so unit tests drive warming with stub
+    triples and zero processes; app-level tests attach a stub pool to
+    `murdoku.server.app.set_pool(...)`; `tests/conftest.py` forces `MURDOKU_POOL=0`
+    for the whole suite (a bare `TestClient` does not run lifespan anyway, so the
+    pool is doubly inactive there).  One test exercises the real spawn executor with
+    the real generator on the fast `easy` difficulty (Windows spawn verification).
 
 ## 9. Frontend behavior (SPEC §7 + amendments)
 
