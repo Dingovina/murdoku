@@ -322,11 +322,6 @@
   "clues": [
     {
       "kind": "adjacent",
-      "person": "suspect_1",
-      "object_type": "wardrobe"
-    },
-    {
-      "kind": "adjacent",
       "person": "suspect_2",
       "object_type": "bed"
     },
@@ -345,6 +340,11 @@
       "person": "suspect_5"
     },
     {
+      "kind": "only_adjacent",
+      "person": "suspect_1",
+      "object_type": "wardrobe"
+    },
+    {
       "kind": "north",
       "person": "suspect_5",
       "person2": "suspect_2"
@@ -358,7 +358,13 @@
       "kind": "room_count",
       "room": 2,
       "count": 1,
-      "op": "gt"
+      "op": "ne"
+    },
+    {
+      "kind": "room_count",
+      "room": 3,
+      "count": 3,
+      "op": "lt"
     }
   ]
 }

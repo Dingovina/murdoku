@@ -132,6 +132,7 @@ backend/
     solver.py             # count_solutions / solutions (MRV, битмаски)
     clues.py              # перечисление истинных подсказок + жадное прореживание
     generator.py          # полный пайплайн генерации (детерминированный по seed)
+    metrics.py            # метрики набора подсказок: разнообразие, полезность, гейт
     server/
       app.py              # Starlette: /api/puzzle, /api/check, статика
       tokens.py           # Fernet-токены (ключ из MURDOKU_SECRET)
@@ -139,6 +140,7 @@ backend/
   scripts/
     bench_solver.py       # бенчмарк солвера
     bench_generator.py    # бенчмарк генератора
+    bench_clue_metrics.py # распределение метрик наборов подсказок (калибровка гейта)
     export_clue_fixtures.py  # выгрузка фикстур для тестов фронтенда
 frontend/
   index.html, styles.css

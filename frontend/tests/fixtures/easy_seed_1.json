@@ -18,10 +18,6 @@
           "c": 2
         },
         {
-          "r": 0,
-          "c": 3
-        },
-        {
           "r": 1,
           "c": 0
         },
@@ -34,20 +30,8 @@
           "c": 2
         },
         {
-          "r": 1,
-          "c": 3
-        },
-        {
           "r": 2,
           "c": 0
-        },
-        {
-          "r": 2,
-          "c": 1
-        },
-        {
-          "r": 2,
-          "c": 2
         },
         {
           "r": 3,
@@ -58,8 +42,16 @@
           "c": 1
         },
         {
-          "r": 3,
-          "c": 2
+          "r": 4,
+          "c": 0
+        },
+        {
+          "r": 4,
+          "c": 1
+        },
+        {
+          "r": 5,
+          "c": 0
         }
       ],
       "name": "Прихожая",
@@ -73,6 +65,10 @@
       "cells": [
         {
           "r": 0,
+          "c": 3
+        },
+        {
+          "r": 0,
           "c": 4
         },
         {
@@ -81,11 +77,23 @@
         },
         {
           "r": 1,
+          "c": 3
+        },
+        {
+          "r": 1,
           "c": 4
         },
         {
           "r": 1,
           "c": 5
+        },
+        {
+          "r": 2,
+          "c": 1
+        },
+        {
+          "r": 2,
+          "c": 2
         },
         {
           "r": 2,
@@ -98,6 +106,20 @@
         {
           "r": 2,
           "c": 5
+        }
+      ],
+      "name": "Оранжерея",
+      "forms": {
+        "gen": "оранжереи",
+        "prep": "оранжерее"
+      }
+    },
+    {
+      "id": 3,
+      "cells": [
+        {
+          "r": 3,
+          "c": 2
         },
         {
           "r": 3,
@@ -116,38 +138,22 @@
           "c": 4
         }
       ],
-      "name": "Коридор",
+      "name": "Балкон",
       "forms": {
-        "gen": "коридора",
-        "prep": "коридоре"
+        "gen": "балкона",
+        "prep": "балконе"
       }
     },
     {
-      "id": 3,
+      "id": 4,
       "cells": [
         {
           "r": 4,
-          "c": 0
-        },
-        {
-          "r": 4,
-          "c": 1
-        },
-        {
-          "r": 4,
           "c": 2
         },
         {
           "r": 4,
           "c": 3
-        },
-        {
-          "r": 4,
-          "c": 5
-        },
-        {
-          "r": 5,
-          "c": 0
         },
         {
           "r": 5,
@@ -160,14 +166,6 @@
         {
           "r": 5,
           "c": 3
-        },
-        {
-          "r": 5,
-          "c": 4
-        },
-        {
-          "r": 5,
-          "c": 5
         }
       ],
       "name": "Кухня",
@@ -175,36 +173,58 @@
         "gen": "кухни",
         "prep": "кухне"
       }
+    },
+    {
+      "id": 5,
+      "cells": [
+        {
+          "r": 4,
+          "c": 5
+        },
+        {
+          "r": 5,
+          "c": 4
+        },
+        {
+          "r": 5,
+          "c": 5
+        }
+      ],
+      "name": "Гостиная",
+      "forms": {
+        "gen": "гостиной",
+        "prep": "гостиной"
+      }
     }
   ],
   "objects": [
     {
       "id": "obj_1",
-      "type": "carpet",
+      "type": "armchair",
       "cells": [
         {
-          "r": 0,
+          "r": 5,
           "c": 4
         }
       ]
     },
     {
       "id": "obj_2",
-      "type": "carpet",
+      "type": "sofa",
       "cells": [
         {
-          "r": 4,
-          "c": 3
+          "r": 0,
+          "c": 0
         }
       ]
     },
     {
       "id": "obj_3",
-      "type": "fridge",
+      "type": "wardrobe",
       "cells": [
         {
-          "r": 5,
-          "c": 3
+          "r": 1,
+          "c": 5
         }
       ]
     },
@@ -213,57 +233,51 @@
       "type": "table",
       "cells": [
         {
-          "r": 5,
+          "r": 4,
           "c": 4
         }
       ]
     },
     {
       "id": "obj_5",
-      "type": "table",
+      "type": "bed",
       "cells": [
         {
-          "r": 1,
+          "r": 0,
+          "c": 3
+        },
+        {
+          "r": 0,
           "c": 4
         }
       ]
     },
     {
       "id": "obj_6",
-      "type": "tv",
+      "type": "carpet",
       "cells": [
         {
           "r": 3,
-          "c": 3
+          "c": 4
         }
       ]
     },
     {
       "id": "obj_7",
-      "type": "carpet",
+      "type": "wardrobe",
       "cells": [
         {
-          "r": 3,
-          "c": 1
+          "r": 5,
+          "c": 2
         }
       ]
     },
     {
       "id": "obj_8",
-      "type": "table",
+      "type": "fridge",
       "cells": [
         {
-          "r": 4,
-          "c": 5
-        }
-      ]
-    },
-    {
-      "id": "obj_9",
-      "type": "armchair",
-      "cells": [
-        {
-          "r": 0,
+          "r": 1,
           "c": 2
         }
       ]
@@ -272,115 +286,100 @@
   "people": [
     {
       "id": "suspect_1",
-      "name": "Тамара",
-      "portrait_seed": 2779254521,
+      "name": "Кира",
+      "portrait_seed": 4122327348,
       "gender": "f",
       "forms": {
-        "gen": "Тамары",
-        "prep": "Тамаре"
+        "gen": "Киры",
+        "prep": "Кире"
       }
     },
     {
       "id": "suspect_2",
-      "name": "Анна",
-      "portrait_seed": 3600322408,
-      "gender": "f",
+      "name": "Игорь",
+      "portrait_seed": 815351010,
+      "gender": "m",
       "forms": {
-        "gen": "Анны",
-        "prep": "Анне"
+        "gen": "Игоря",
+        "prep": "Игоре"
       }
     },
     {
       "id": "suspect_3",
-      "name": "Борис",
-      "portrait_seed": 1355333462,
-      "gender": "m",
+      "name": "Ольга",
+      "portrait_seed": 2269302482,
+      "gender": "f",
       "forms": {
-        "gen": "Бориса",
-        "prep": "Борисе"
+        "gen": "Ольги",
+        "prep": "Ольге"
       }
     },
     {
       "id": "suspect_4",
-      "name": "Пётр",
-      "portrait_seed": 153576527,
+      "name": "Олег",
+      "portrait_seed": 1884515995,
       "gender": "m",
       "forms": {
-        "gen": "Петра",
-        "prep": "Петре"
+        "gen": "Олега",
+        "prep": "Олеге"
       }
     },
     {
       "id": "suspect_5",
-      "name": "Нина",
-      "portrait_seed": 4191260640,
+      "name": "Эмма",
+      "portrait_seed": 2487140954,
       "gender": "f",
       "forms": {
-        "gen": "Нины",
-        "prep": "Нине"
+        "gen": "Эммы",
+        "prep": "Эмме"
       }
     },
     {
       "id": "victim",
-      "name": "Григорий",
-      "portrait_seed": 3638123549,
-      "gender": "m",
+      "name": "Анна",
+      "portrait_seed": 90343240,
+      "gender": "f",
       "forms": {
-        "gen": "Григория",
-        "prep": "Григории"
+        "gen": "Анны",
+        "prep": "Анне"
       }
     }
   ],
   "clues": [
     {
       "kind": "on",
-      "person": "suspect_1",
-      "object_type": "carpet"
-    },
-    {
-      "kind": "on",
-      "person": "suspect_4",
-      "object_type": "carpet"
+      "person": "suspect_2",
+      "object_type": "sofa"
     },
     {
       "kind": "adjacent",
-      "person": "suspect_5",
-      "object_type": "carpet"
-    },
-    {
-      "kind": "not_adjacent",
       "person": "suspect_1",
-      "object_type": "table"
-    },
-    {
-      "kind": "not_adjacent",
-      "person": "suspect_2",
-      "object_type": "table"
-    },
-    {
-      "kind": "not_adjacent",
-      "person": "suspect_3",
-      "object_type": "fridge"
-    },
-    {
-      "kind": "room_has_object",
-      "person": "suspect_4",
-      "object_type": "table"
+      "object_type": "wardrobe"
     },
     {
       "kind": "room_not_has_object",
-      "person": "suspect_4",
-      "object_type": "tv"
+      "person": "suspect_5",
+      "object_type": "sofa"
     },
     {
-      "kind": "not_same_room",
-      "person": "suspect_2",
-      "person2": "suspect_4"
+      "kind": "room_not_has_object",
+      "person": "suspect_5",
+      "object_type": "wardrobe"
     },
     {
-      "kind": "not_same_room",
+      "kind": "alone",
+      "person": "suspect_4"
+    },
+    {
+      "kind": "only_adjacent",
       "person": "suspect_3",
-      "person2": "suspect_5"
+      "object_type": "bed"
+    },
+    {
+      "kind": "room_count",
+      "room": 3,
+      "count": 1,
+      "op": "lt"
     }
   ]
 }

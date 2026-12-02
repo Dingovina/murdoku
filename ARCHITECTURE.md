@@ -41,13 +41,17 @@ backend/
     solver.py         # stage 1: count_solutions / solutions
     clues.py          # stage 2: enumeration of true clues + greedy pruning
     generator.py      # stage 2: full pipeline
+    metrics.py        # clue-set quality metrics: diversity, utility, gate thresholds
     server/
       __init__.py
       app.py          # stage 3: Starlette app, routes, static mount, __main__ entry
       tokens.py       # stage 3: Fernet token make/read
   tests/              # pytest
   scripts/
-    bench_solver.py   # stage 1 benchmark
+    bench_solver.py       # stage 1 benchmark
+    bench_generator.py    # generator wall-time benchmark
+    bench_clue_metrics.py # clue-set metric distributions / gate calibration
+    export_clue_fixtures.py  # frontend contract fixtures
 frontend/
   index.html
   styles.css
@@ -342,9 +346,35 @@ def prune_clues(puzzle: Puzzle, clues: list[dict], rng: random.Random,
 class GenerationResult:
     puzzle: Puzzle
     solution: dict[str, Cell]   # full placement, incl. victim & killer
-    meta: dict                  # {"seed", "difficulty", "generation_ms", "clue_count", ...}
+    meta: dict                  # {"seed", "difficulty", "generation_ms", "clue_count", "metrics", ...}
 
 def generate(seed: int, difficulty: str) -> GenerationResult
+
+# metrics.py — clue-set quality metrics (ideas.md; SPEC §6 «Метрики набора
+# подсказок»). Pure functions over the kept set; no solution counting.
+FAMILY_OF: dict[str, str]   # clue kind -> family (10 families, stable order)
+FAMILIES: tuple[str, ...]
+def clue_family(clue: dict) -> str
+def family_counts(clues: list[dict]) -> dict[str, int]
+    # kept-set size per family, zeros included
+def shannon_diversity(clues: list[dict]) -> float
+    # Pielou evenness: Shannon entropy of family shares / ln(#present
+    # families); 1.0 = even spread, 0.0 = single family (empty set too)
+def clue_utilities(puzzle: Puzzle, clues: list[dict]) -> list[float]
+    # per-clue relative candidate-space reduction on top of the OTHER kept
+    # clues: one solver Prepared build per clue (shared Geometry, no
+    # search).  Cell-level families: summed cell-mask reduction over the
+    # affected persons (person / person+person2 / all people for only_*).
+    # room_count: admissible-population interval(+ne holes) of the room
+    # under the other kept D-clues vs the whole set.  no_empty_rooms:
+    # share of rooms whose population lower bound it newly raises.
+def utility_summary(utilities: list[float]) -> dict     # mean/min/max
+def compute_metrics(puzzle: Puzzle, clues: list[dict]) -> dict
+    # {"diversity", "family_counts", "utility", "utility_per_clue"} —
+    # floats rounded to 4 decimals; stored in GenerationResult.meta["metrics"]
+DIVERSITY_MIN: dict[str, float]   # per-difficulty gate thresholds (p05 of
+                                  # the measured pre-gate distribution)
+def passes_gate(diversity: float, difficulty: str) -> bool
 ```
 
 - Difficulty params per SPEC §6 table; the **rooms range counts rooms including
@@ -363,6 +393,19 @@ def generate(seed: int, difficulty: str) -> GenerationResult
   outcome is identical to running the prune to completion and failing the
   mention check — probes consume no RNG — so the seed -> puzzle mapping is
   unchanged; only wasted probes are saved).
+- Diversity gate (ideas.md): after the uniqueness assert, `_attempt` computes
+  `shannon_diversity(kept)` and rejects the attempt when
+  `not metrics.passes_gate(diversity, difficulty)`; the accepted attempt then
+  gets `compute_metrics(final, kept)` (the per-clue utility pass — one
+  `Prepared` build per kept clue) which travels in `meta["metrics"]`.
+  Metrics consume no RNG, so the mapping stays deterministic; a rejected
+  attempt costs the prune it already paid, which is why `DIVERSITY_MIN`
+  holds the conservative p05 quantiles of the measured pre-gate
+  distribution (bench_clue_metrics.py; ~5% of attempts rejected per
+  difficulty). `MURDOKU_NO_DIVERSITY_GATE=1` disables the gate (the flag
+  lives in `generator.DIVERSITY_GATE`, read at import; tests may
+  monkeypatch it). The metrics are internal generator metadata — the API
+  response shape is unchanged.
 - Objects: pick class first (P(full) = 0.4), then a uniform type within the class
   (bed only reachable via the partial branch); distinct cells; bed = random cell +
   random orth neighbor in the same room.
